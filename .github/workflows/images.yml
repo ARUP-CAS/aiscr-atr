@@ -1,0 +1,59 @@
+name: Images
+
+# Builds and pushes the service images from a release tag (vX.Y.Z) or on demand.
+# Production pulls only images built from a verified tag (aiscr-docs-pipeline#8):
+# GHCR always; Docker Hub too when the DOCKERHUB_NAMESPACE variable and the
+# DOCKERHUB_USERNAME / DOCKERHUB_TOKEN secrets are set.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: aiscr-atr
+            context: .
+            dockerfile: Dockerfile
+          - name: aiscr-atr-layout-ppdoclayoutv3
+            context: models/layout-ppdoclayoutv3
+            dockerfile: models/layout-ppdoclayoutv3/Dockerfile.onnx
+            suffix: -onnx
+    env:
+      DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tags
+        id: tags
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "${GITHUB_REF_TYPE}" = tag ] || version="dev-${GITHUB_SHA::12}"
+          tags="ghcr.io/arup-cas/${{ matrix.name }}:${version}${{ matrix.suffix }}"
+          if [ -n "${DOCKERHUB_NAMESPACE}" ]; then
+            tags="${tags} docker.io/${DOCKERHUB_NAMESPACE}/${{ matrix.name }}:${version}${{ matrix.suffix }}"
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_NAMESPACE != ''
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login docker.io -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+      - name: Build
+        run: |
+          args=""
+          for t in ${{ steps.tags.outputs.tags }}; do args="$args -t $t"; done
+          DOCKER_BUILDKIT=1 docker build $args \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            --label org.opencontainers.image.version="${GITHUB_REF_NAME}" \
+            -f "${{ matrix.dockerfile }}" "${{ matrix.context }}"
+      - name: Push
+        run: for t in ${{ steps.tags.outputs.tags }}; do docker push "$t"; done
