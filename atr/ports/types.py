@@ -179,8 +179,8 @@ class BlockType(StrEnum):
     FIGURE = "figure"
     CAPTION = "caption"
     FORMULA = "formula"
-    PAGE_HEADER = "page_header"
-    PAGE_FOOTER = "page_footer"
+    HEADER = "header"
+    FOOTER = "footer"
     FOOTNOTE = "footnote"
     HANDWRITING = "handwriting"
     OTHER = "other"
@@ -239,6 +239,7 @@ class Block:
     lines: list[BlockLine] = field(default_factory=list)
     language: str | None = None
     text_source: Route | None = None
+    source_engine: str | None = None  # opaque label of the stage that produced the content
 
 
 @dataclass
@@ -249,6 +250,7 @@ class PageResult:
     page_class: PageClass | None = None
     blocks: list[Block] = field(default_factory=list)
     language: str | None = None
+    render_dpi: float | None = None
 
 
 @dataclass
@@ -258,6 +260,8 @@ class DocumentResult:
     components: list[ComponentInfo]
     started_at: str | None = None  # ISO 8601, UTC; pro paradata
     finished_at: str | None = None
+    # Limits that changed the result, e.g. {"limit": "max_page_pixels", "pages": [3]} (aiscr-docs-pipeline#1, item 8).
+    limits_applied: list[dict] = field(default_factory=list)
 
 
 # --- Popis komponent pro paradata ------------------------------------------

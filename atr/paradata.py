@@ -84,4 +84,6 @@ def build(result: DocumentResult, output: dict) -> dict:
                                      if p.decision.route in (Route.OCR, Route.FORCED)),
         },
     }
+    if result.limits_applied:
+        action["wfrun:summary"]["limits_applied"] = result.limits_applied
     return {"@context": CONTEXT, "@graph": [action]}

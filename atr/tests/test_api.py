@@ -109,3 +109,22 @@ def test_convert_returns_paradata_with_matching_hash(monkeypatch):
     assert action["object"][0]["sha512"] == "abc"
     canonical = json.dumps(body["docproc"], ensure_ascii=False, separators=(",", ":")).encode()
     assert action["result"][0]["sha512"] == hashlib.sha512(canonical).hexdigest()
+
+
+def test_info_reports_limits_and_openapi_hash(client):
+    import hashlib
+
+    info = client.get("/info").json()
+    assert info["contract"]["version"] == "1.1"
+    assert info["limits"]["max_concurrent"] == api.MAX_CONCURRENT
+    assert info["limits"]["max_page_pixels"] > 0
+    spec = (ROOT / "docs" / "openapi.json").read_bytes()
+    assert info["openapi_sha256"] == hashlib.sha256(spec).hexdigest()
+
+
+def test_busy_service_answers_429_with_retry_after(client, monkeypatch):
+    monkeypatch.setattr(api, "_running", api.MAX_CONCURRENT)
+    r = client.post("/convert", files={"file": ("a.png", _png(), "image/png")})
+    assert r.status_code == 429
+    assert r.json()["reason"] == "busy"
+    assert r.headers["Retry-After"] == str(api.RETRY_AFTER_S)

@@ -85,7 +85,7 @@ def test_digital_page_takes_text_layer_with_measured_lines():
     out = make_pipeline().run(doc())
     block = out["pages"][0]["blocks"][0]
     assert block["content"] == DIGITAL_TEXT
-    assert block["lines"][0]["position"] == "measured"
+    assert block["lines"][0]["bbox_precision"] == "measured"
     assert block["language"] == "cs"
 
 
@@ -95,7 +95,7 @@ def test_scanned_page_is_recognized_per_block_by_type():
     blocks = out["pages"][1]["blocks"]
     assert [b["type"] for b in blocks] == ["heading", "table", "figure"]
     assert blocks[0]["content"] == "rozpoznaný text"
-    assert blocks[0]["lines"][0]["position"] == "derived"
+    assert blocks[0]["lines"][0]["bbox_precision"] == "derived"
     assert blocks[1]["content"] == "<table></table>"
     assert blocks[2]["content"] == ""  # obrázek se nerozpoznává
     assert pipeline.c.recognizers["table"].calls == [(2, pipeline.c.recognizers["table"].calls[0][1])]
@@ -104,7 +104,7 @@ def test_scanned_page_is_recognized_per_block_by_type():
 def test_garbled_text_layer_goes_to_ocr():
     out = make_pipeline().run(doc())
     entry = out["metadata"]["routing"]["pages"][3]
-    assert entry["text_layer"] == "garbled"
+    assert entry["text_layer_verdict"] == "garbled"
     assert out["pages"][2]["blocks"][0]["content"] == "rozpoznaný text"
 
 
@@ -132,7 +132,7 @@ def test_recognizer_failure_fails_the_job():
 def test_page_classifier_is_optional_and_reported():
     out = make_pipeline(extra_ports={"page_classifier": {"adapter": "fake",
                                                          "params": {"labels": ["text", "photo"]}}}).run(doc())
-    assert out["metadata"]["routing"]["pages"][1]["label"] == "photo"
+    assert out["metadata"]["routing"]["pages"][1]["classifier_label"] == "photo"
 
 
 def test_no_run_data_in_output():
@@ -220,4 +220,4 @@ def test_validation_catches_missing_page_in_routing():
     assert any("routing" in e for e in validation.errors(out))
     out = make_pipeline().run(doc())
     out["pages"][0]["blocks"][0]["bbox"] = [0, 0, 9999, 10]
-    assert any("mimo stranu" in e for e in validation.errors(out))
+    assert any("outside the page" in e for e in validation.errors(out))

@@ -128,16 +128,17 @@ class FakeLayoutDetector:
 
 @register("recognizer", "fake")
 class FakeRecognizer:
-    def __init__(self, text: str = "rozpoznaný text", fail: bool = False) -> None:
+    def __init__(self, text: str = "rozpoznaný text", fail: bool = False, format: str = "text") -> None:
         self.text = text
         self.fail = fail
+        self.format = format
         self.calls: list[tuple[int, BlockType]] = []
 
     def recognize(self, crop: PageImage, block: LayoutBlock) -> RecognizedContent:
         self.calls.append((crop.page, block.type))
         if self.fail:
             raise RuntimeError("fake recognizer failure")
-        return RecognizedContent(self.text)
+        return RecognizedContent(self.text, self.format)
 
     def info(self) -> ComponentInfo:
         return _info("recognizer")

@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from atr.config import Components, PipelineConfig
 from atr.ports.errors import DependencyError, ProcessingError
 from atr.ports.types import (
+    NON_TEXT_TYPES,
     BBox,
     Block,
     BlockLine,
@@ -83,8 +84,12 @@ class Pipeline:
         finally:
             doc.close()
 
+        reduced = [p.geometry.number for p in pages
+                   if p.render_dpi is not None and p.render_dpi < self.config.render_dpi - 1e-6]
+        limits = ([{"limit": "max_page_pixels", "value": self.config.max_page_pixels, "pages": reduced}]
+                  if reduced else [])
         return DocumentResult(document=document, pages=pages, components=self._components_info(),
-                              started_at=started, finished_at=_now())
+                              started_at=started, finished_at=_now(), limits_applied=limits)
 
     # --- jedna strana ------------------------------------------------------
 
@@ -107,6 +112,7 @@ class Pipeline:
 
         if image is None:
             image = self._render(doc, geometry)
+        page.render_dpi = image.dpi
         try:
             layout = self._layout(image, geometry)
         except ProcessingError as exc:
@@ -123,6 +129,7 @@ class Pipeline:
             page.blocks = self.c["text_assigner"].assign(layer, layout)
             for block in page.blocks:
                 block.text_source = Route.DIGITAL
+                block.source_engine = "layout" if block.type in NON_TEXT_TYPES else "text-layer"
             coverage = self._text_coverage(layout, page.blocks)
             if coverage is not None and coverage < self.config.min_text_coverage:
                 # Textová vrstva pokrývá jen část textových bloků (např. vložený sken,
@@ -193,6 +200,7 @@ class Pipeline:
         if name is None:
             # Typ bez rozpoznávače (obrázek, ruční písmo): ve výstupu jen polohou a typem.
             out.text_source = route
+            out.source_engine = "layout"
             return out
         content = self.c.recognizers[name].recognize(
             crop(image, block.bbox, self.config.crop_padding_pt,
@@ -200,6 +208,7 @@ class Pipeline:
                  if self.config.mask_neighbours else None, decoded=decoded),
             block)
         out.text, out.format, out.text_source = content.text, content.format, route
+        out.source_engine = name
         out.lines = _derived_lines(content.text, block.bbox) if content.format == "text" else []
         return out
 

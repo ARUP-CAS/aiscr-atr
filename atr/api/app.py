@@ -5,7 +5,7 @@ Chybový model jako ostatní služby ATRIUM: {"status", "reason", "detail"}.
 
 from __future__ import annotations
 
-import asyncio
+import hashlib
 import json
 import os
 from contextlib import asynccontextmanager
@@ -48,14 +48,30 @@ app = FastAPI(
 
 MAX_UPLOAD_MB = int(os.environ.get("ATR_MAX_UPLOAD_MB", "1024"))
 MAX_CONCURRENT = int(os.environ.get("ATR_MAX_CONCURRENT", "2"))
-_semaphore: asyncio.Semaphore | None = None
+RETRY_AFTER_S = int(os.environ.get("ATR_RETRY_AFTER_S", "30"))
+_running = 0  # conversions in progress; touched only from the event loop
 
 
-def _slots() -> asyncio.Semaphore:
-    global _semaphore
-    if _semaphore is None:  # vytvořit až v běžící smyčce událostí
-        _semaphore = asyncio.Semaphore(MAX_CONCURRENT)
-    return _semaphore
+@asynccontextmanager
+async def _slot():
+    """Take a conversion slot or raise _Busy (429 + Retry-After, aiscr-docs-pipeline#1 item 1)."""
+    global _running
+    if _running >= MAX_CONCURRENT:
+        raise _Busy()
+    _running += 1
+    try:
+        yield
+    finally:
+        _running -= 1
+
+
+class _Busy(Exception):
+    pass
+
+
+def openapi_bytes() -> bytes:
+    """The OpenAPI spec exactly as stored in docs/openapi.json (and attached to a release)."""
+    return (json.dumps(app.openapi(), ensure_ascii=False, indent=1) + "\n").encode("utf-8")
 
 
 async def _read_limited(file: UploadFile) -> bytes | None:
@@ -96,6 +112,15 @@ def info() -> dict:
         "service": "aiscr-atr",
         "version": __version__,
         "contract": {"name": "atr/docproc-json", "version": CONTRACT_VERSION},
+        "openapi_sha256": hashlib.sha256(openapi_bytes()).hexdigest(),
+        "limits": {
+            "max_upload_mb": MAX_UPLOAD_MB,
+            "max_concurrent": MAX_CONCURRENT,
+            "retry_after_s": RETRY_AFTER_S,
+            "max_page_pixels": pipeline.config.max_page_pixels,
+            "render_dpi": pipeline.config.render_dpi,
+            "recognize_concurrency": pipeline.config.recognize_concurrency,
+        },
         "components": [c.__dict__ for c in pipeline._components_info()],
     }
 
@@ -116,7 +141,7 @@ async def convert(
         # Potrubí je synchronní (PDFium, blokující HTTP): běží ve vlákně, aby služba
         # dál odpovídala na /health a /info. Souběžné převody omezuje semafor; soubor
         # se do paměti čte až s volným místem (do té doby leží v dočasném souboru).
-        async with _slots():
+        async with _slot():
             data = await _read_limited(file)
             if data is None:
                 return _error(413, "payload_too_large", f"soubor je větší než {MAX_UPLOAD_MB} MB")
@@ -135,6 +160,10 @@ async def convert(
         else:
             body = canonical_json(output)
         return Response(body, media_type="application/json")
+    except _Busy:
+        response = _error(429, "busy", f"all {MAX_CONCURRENT} conversion slots are in use")
+        response.headers["Retry-After"] = str(RETRY_AFTER_S)
+        return response
     except InputError as exc:
         return _error(422, exc.reason, exc.detail)
     except DependencyError as exc:

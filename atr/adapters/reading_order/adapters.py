@@ -17,8 +17,8 @@ from atr import __version__
 from atr.ports.types import BlockType, ComponentInfo, LayoutBlock, PageGeometry
 from atr.registry import register
 
-_HEAD = {BlockType.PAGE_HEADER}
-_TAIL = {BlockType.FOOTNOTE, BlockType.PAGE_FOOTER}
+_HEAD = {BlockType.HEADER}
+_TAIL = {BlockType.FOOTNOTE, BlockType.FOOTER}
 
 
 def _numbered(blocks: list[LayoutBlock]) -> list[LayoutBlock]:

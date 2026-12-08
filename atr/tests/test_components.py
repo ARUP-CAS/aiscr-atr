@@ -88,16 +88,16 @@ def test_xycut_reads_columns_and_sections():
     from atr.adapters.reading_order.adapters import XYCutReadingOrder
 
     blocks = [
-        _lb("page_footer", (250, 800, 350, 810)),
+        _lb("footer", (250, 800, 350, 810)),
         _lb("text", (320, 150, 520, 400)),   # pravý sloupec
         _lb("title", (100, 80, 500, 110)),
         _lb("text", (80, 150, 280, 400)),    # levý sloupec
-        _lb("page_header", (80, 20, 300, 30)),
+        _lb("header", (80, 20, 300, 30)),
         _lb("text", (80, 450, 520, 500)),    # odstavec přes celou šířku
     ]
     out = XYCutReadingOrder().order(blocks, G)
     assert [(b.type.value, b.bbox.x0) for b in out] == [
-        ("page_header", 80), ("title", 100), ("text", 80), ("text", 320), ("text", 80), ("page_footer", 250)]
+        ("header", 80), ("title", 100), ("text", 80), ("text", 320), ("text", 80), ("footer", 250)]
     assert [b.order for b in out] == list(range(6))
 
 

@@ -6,17 +6,16 @@
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
-from atr.api.app import app
+from atr.api.app import openapi_bytes
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "openapi.json"
 
 
 def main() -> int:
-    spec = json.dumps(app.openapi(), ensure_ascii=False, indent=1) + "\n"
+    spec = openapi_bytes().decode("utf-8")
     if "--check" in sys.argv:
         if not OUT.is_file() or OUT.read_text(encoding="utf-8") != spec:
             print("docs/openapi.json neodpovídá kódu; spusť python scripts/export_openapi.py", file=sys.stderr)

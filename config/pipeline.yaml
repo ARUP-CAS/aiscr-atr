@@ -44,9 +44,9 @@ ports:
         paragraph_title: heading
         doc_title: title
         figure_title: caption
-        header: page_header
-        footer: page_footer
-        number: page_footer
+        header: header
+        footer: footer
+        number: footer
         footnote: footnote
         vision_footnote: footnote
         table: table
@@ -110,8 +110,8 @@ recognize:
   heading: paddle-text
   list_item: paddle-text
   caption: paddle-text
-  page_header: paddle-text
-  page_footer: paddle-text
+  header: paddle-text
+  footer: paddle-text
   footnote: paddle-text
   other: paddle-text
   table: paddle-table
