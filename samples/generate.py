@@ -1,12 +1,12 @@
-"""Syntetická testovací sada: PDF a obrázky s přesně známou geometrií.
+"""Synthetic test set: PDFs and images with exactly known geometry.
 
-Každý vzorek nese v `expected` to, co musí adaptéry vrátit: rozměry zobrazené
-strany, otočení a polohu značkovacího slova v bodech zobrazené strany
-(počátek vlevo nahoře). Skutečné dokumenty z AMČR doplní složka
-`samples/corpus/` (mimo git), viz README.
+Each sample records in `expected` what the adapters must return: the size of
+the displayed page, the rotation and the position of the marker word in points
+of the displayed page (origin top left). Real AMČR documents go into
+`samples/corpus/` (outside git), see README.
 
-Použití:  python samples/generate.py <cílová složka>
-Závislosti (jen pro vývoj): reportlab, pypdf, pillow.
+Usage:  python samples/generate.py <target directory>
+Dependencies (development only): reportlab, pypdf, pillow.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
-W, H = 595.0, 842.0  # A4 v bodech
+W, H = 595.0, 842.0  # A4 in points
 MARKER = "ZNACKA"
 CZECH = "Žluťoučký kůň úpěl ďábelské ódy. Nálezová zpráva č. 123/87."
 
@@ -39,7 +39,7 @@ _FONT_CANDIDATES = [
 
 
 def _font() -> tuple[str, bool]:
-    """Vrátí (jméno písma, umí češtinu)."""
+    """Return (font name, supports Czech)."""
     for path in _FONT_CANDIDATES:
         if path and Path(path).is_file():
             pdfmetrics.registerFont(TTFont("TestSans", path))
@@ -48,7 +48,7 @@ def _font() -> tuple[str, bool]:
 
 
 def _base_page(font: str, czech: bool, marker_xy: tuple[float, float]) -> bytes:
-    """Jedna strana A4: nadpis, odstavec, značka na dané pozici (v souřadnicích PDF)."""
+    """One A4 page: heading, paragraph, marker at the given position (in PDF coordinates)."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(W, H))
     c.setFont(font, 18)
@@ -67,13 +67,13 @@ def _base_page(font: str, czech: bool, marker_xy: tuple[float, float]) -> bytes:
 
 
 def _marker_box(x: float, y_baseline: float, size: float = 12) -> list[float]:
-    """Přibližný bbox značky v souřadnicích PDF (počátek vlevo dole)."""
+    """Approximate marker bbox in PDF coordinates (origin bottom left)."""
     width = pdfmetrics.stringWidth(MARKER, "Helvetica", size)
     return [x, y_baseline - 0.25 * size, x + width, y_baseline + 0.8 * size]
 
 
 def _to_display(box: list[float], *, crop: list[float], rotation: int, user_unit: float = 1.0) -> list[float]:
-    """bbox v souřadnicích PDF → zobrazená strana (CropBox, /Rotate, počátek vlevo nahoře)."""
+    """bbox in PDF coordinates → displayed page (CropBox, /Rotate, origin top left)."""
     cx0, cy0, cx1, cy1 = crop
     cw, ch = cx1 - cx0, cy1 - cy0
     x0, y0, x1, y1 = box[0] - cx0, box[1] - cy0, box[2] - cx0, box[3] - cy0
@@ -112,7 +112,7 @@ def _pdf_from(data: bytes, *, rotation: int = 0, crop: list[float] | None = None
 def _scan_image(text_lines: list[str], dpi: int = 150) -> Image.Image:
     img = Image.new("L", (int(W / 72 * dpi), int(H / 72 * dpi)), 255)
     draw = ImageDraw.Draw(img)
-    font = ImageFont.load_default(size=max(12, dpi // 6))  # zhruba 12 pt, čitelné pro rozvržení
+    font = ImageFont.load_default(size=max(12, dpi // 6))  # roughly 12 pt, readable for layout
     y = dpi
     for line in text_lines:
         draw.text((dpi, y), line, fill=0, font=font)
@@ -150,7 +150,7 @@ def generate(out: Path) -> dict:
     add("cropped_rotated_90", rotation=90, crop=[50.0, 100.0, 545.0, 742.0])
     add("user_unit_2", user_unit=2.0)
 
-    # Sken: strana jen s obrázkem, bez textové vrstvy.
+    # Scan: image-only page, no text layer.
     scan = _scan_image(["Nalezova zprava", "Sonda S2 zachytila kulturni vrstvu o mocnosti 40 cm.",
                         "Ve vyplni objektu 12 se nachazely zlomky mazanice a zvireci kosti.",
                         "Dokumentace byla porizena v meritku 1:20 a ulozena v archivu."] * 3)
@@ -164,7 +164,7 @@ def generate(out: Path) -> dict:
     expected["scan"] = {"pages": 1, "page": {"width": W, "height": H, "rotation": 0, "user_unit": 1.0},
                         "has_text": False}
 
-    # Smíšený dokument: textová strana, sken, prázdná strana.
+    # Mixed document: text page, scan, blank page.
     writer = PdfWriter()
     writer.append(PdfReader(io.BytesIO(page)))
     writer.append(PdfReader(str(out / "scan.pdf")))
@@ -172,7 +172,7 @@ def generate(out: Path) -> dict:
     _write(writer, out / "mixed.pdf")
     expected["mixed"] = {"pages": 3, "has_text_by_page": [True, False, False]}
 
-    # Obrázky jako vstup.
+    # Images as input.
     scan.save(out / "scan_300dpi.png", dpi=(300, 300))
     expected["scan_300dpi.png"] = {"pages": 1, "source_pixels": list(scan.size),
                                    "page": {"width": scan.size[0] * 72 / 300, "height": scan.size[1] * 72 / 300,
@@ -181,7 +181,7 @@ def generate(out: Path) -> dict:
     frames[0].save(out / "two_pages.tiff", save_all=True, append_images=frames[1:], dpi=(150, 150))
     expected["two_pages.tiff"] = {"pages": 2, "source_pixels": list(scan.size)}
 
-    # Starší OCR vrstva: sken a pod ním neviditelný text (PDF režim vykreslení 3).
+    # Old OCR layer: scan with invisible text beneath it (PDF text render mode 3).
     c = canvas.Canvas(str(out / "old_ocr.pdf"), pagesize=(W, H))
     c.drawImage(ImageReader(io.BytesIO(img_buf.getvalue())), 0, 0, W, H)
     t = c.beginText(72, H - 120)
@@ -194,7 +194,7 @@ def generate(out: Path) -> dict:
     c.save()
     expected["old_ocr"] = {"pages": 1, "verdict": "ocr"}
 
-    # Neúplná textová vrstva: text je jen v horní části, zbytek strany je sken textu.
+    # Incomplete text layer: text only at the top, the rest of the page is a scan of text.
     c = canvas.Canvas(str(out / "partial_text.pdf"), pagesize=(W, H))
     c.drawImage(ImageReader(io.BytesIO(img_buf.getvalue())), 0, 0, W, H * 0.8)
     c.setFont(font, 11)
@@ -203,13 +203,13 @@ def generate(out: Path) -> dict:
     c.save()
     expected["partial_text"] = {"pages": 1}
 
-    # Nekvalitní digitální vrstvy (text je v PDF, ale nepoužitelný).
+    # Poor digital layers (the text is in the PDF but unusable).
     good = CZECH if czech else "Archeologicky vyzkum odkryl sidliste z mladsi doby bronzove a nalezy keramiky."
     variants = {
         "garbled_mojibake": good.encode("utf-8").decode("latin-1") if czech else None,
         "garbled_spaced": " ".join(good.replace(" ", "")),
         "garbled_glued": good.replace(" ", ""),
-        # Znaky ze soukromé oblasti Unicode reportlab do PDF nezapíše; ty testuje přímo test verdiktu.
+        # reportlab does not write Unicode Private Use Area characters to PDF; the verdict test covers those directly.
         "garbled_nonsense": "xkcd grfl tzpq wvbn hjkl qrst mnbv zxcv plkm frtg bvcx nmlk qwrt zzxc vbnm",
     }
     for name, line in variants.items():

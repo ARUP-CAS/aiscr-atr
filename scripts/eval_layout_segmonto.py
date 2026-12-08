@@ -1,14 +1,14 @@
-"""Vyhodnocení služby rozvržení proti anotacím SegmOnto z exportu eScriptorium.
+"""Evaluate the layout service against SegmOnto annotations from an eScriptorium export.
 
-Pro každou stranu exportu (parts.jsonl + obrázky) pošle originální obrázek na
-`POST {layout_url}/predict` a porovná bloky s ručně anotovanými oblastmi.
-Výsledek pro každou anotovanou oblast:
-  shoda     – některý blok ji pokrývá s IoU ≥ --iou;
-  rozděleno – bloky ležící uvnitř ní ji dohromady pokryjí (model dělí jemněji);
-  v širším  – leží uvnitř většího bloku (např. pole formuláře v tabulce); text se přečte s ním;
-  chybí     – nic z toho; text oblasti by se při OCR ztratil.
+For each page of the export (parts.jsonl + images) it sends the original image to
+`POST {layout_url}/predict` and compares the blocks with manually annotated regions.
+Result for each annotated region:
+  match   – some block covers it with IoU ≥ --iou;
+  split   – blocks lying inside it cover it together (the model splits more finely);
+  wider   – it lies inside a larger block (e.g. a form field in a table); its text is read with it;
+  missing – none of the above; the region's text would be lost in OCR.
 
-Použití:
+Usage:
   python scripts/eval_layout_segmonto.py EXPORT_DIR [EXPORT_DIR ...] --layout-url http://127.0.0.1:18002
 """
 
@@ -26,33 +26,33 @@ from pathlib import Path
 import httpx
 from PIL import Image
 
-# SegmOnto zóna → skupina pro vyhodnocení (co od rozvržení čekáme)
+# SegmOnto zone → evaluation group (what we expect from layout)
 GROUPS = {
-    "MainZone-Head": "nadpis",
-    "MainZone-HeadStructured": "nadpis",
-    "RunningTitleZone": "záhlaví/zápatí",
-    "NumberingZone": "záhlaví/zápatí",
-    "MainZone-P": "odstavec",
-    "MainZone-PStructured": "odstavec",
-    "MainZone-PStyled": "odstavec",
-    "MainZone-Ab": "odstavec",
-    "MainZone-Item": "odstavec",
-    "MainZone-Signed": "podpis/datum/adresa",
-    "MainZone-Dateline": "podpis/datum/adresa",
-    "MainZone-Address": "podpis/datum/adresa",
-    "MarginTextZone-ManuscriptAddendum": "rukopisný doplněk",
-    "MarginTextZone-PStructured": "okraj",
-    "MarginTextZone-Ab": "okraj",
-    "MarginTextZone-PStyled": "okraj",
-    "FormZone": "formulář",
-    "FormZone-Head": "formulář",
-    "FormZone-Part": "formulář",
-    "FormZone-Field": "pole formuláře",
-    "TableZone": "tabulka",
-    "TableZone-Head": "tabulka",
-    "GraphicZone": "obrázek/razítko",
-    "GraphicZone-Decoration": "obrázek/razítko",
-    "StampZone": "obrázek/razítko",
+    "MainZone-Head": "heading",
+    "MainZone-HeadStructured": "heading",
+    "RunningTitleZone": "header/footer",
+    "NumberingZone": "header/footer",
+    "MainZone-P": "paragraph",
+    "MainZone-PStructured": "paragraph",
+    "MainZone-PStyled": "paragraph",
+    "MainZone-Ab": "paragraph",
+    "MainZone-Item": "paragraph",
+    "MainZone-Signed": "signature/date/address",
+    "MainZone-Dateline": "signature/date/address",
+    "MainZone-Address": "signature/date/address",
+    "MarginTextZone-ManuscriptAddendum": "handwritten addendum",
+    "MarginTextZone-PStructured": "margin",
+    "MarginTextZone-Ab": "margin",
+    "MarginTextZone-PStyled": "margin",
+    "FormZone": "form",
+    "FormZone-Head": "form",
+    "FormZone-Part": "form",
+    "FormZone-Field": "form field",
+    "TableZone": "table",
+    "TableZone-Head": "table",
+    "GraphicZone": "figure/stamp",
+    "GraphicZone-Decoration": "figure/stamp",
+    "StampZone": "figure/stamp",
 }
 
 
@@ -66,7 +66,7 @@ def iou(a, b) -> float:
 
 
 def inside(inner, outer) -> float:
-    """Podíl plochy `inner`, který leží v `outer`."""
+    """Fraction of the area of `inner` that lies in `outer`."""
     w = min(inner[2], outer[2]) - max(inner[0], outer[0])
     h = min(inner[3], outer[3]) - max(inner[1], outer[1])
     area = (inner[2] - inner[0]) * (inner[3] - inner[1])
@@ -74,7 +74,7 @@ def inside(inner, outer) -> float:
 
 
 def covered(gt, preds, cover: float) -> float:
-    """Kolik plochy oblasti pokrývají bloky, které v ní leží (hrubý odhad bez odečtu překryvů)."""
+    """How much of the region's area is covered by blocks lying inside it (rough estimate, overlaps not subtracted)."""
     area = (gt[2] - gt[0]) * (gt[3] - gt[1])
     if area <= 0:
         return 0.0
@@ -94,11 +94,11 @@ def main() -> int:
     ap.add_argument("--iou", type=float, default=0.5)
     ap.add_argument("--cover", type=float, default=0.8)
     ap.add_argument("--min-covered", type=float, default=0.6)
-    ap.add_argument("--limit", type=int, default=0, help="nejvýš tolik stran z každého exportu")
-    ap.add_argument("--out", type=Path, help="uložit podrobnosti po stranách (JSON)")
+    ap.add_argument("--limit", type=int, default=0, help="at most this many pages from each export")
+    ap.add_argument("--out", type=Path, help="save per-page details (JSON)")
     ap.add_argument("--only", type=Path,
-                    help="soubor se jmény obrázků (bez přípony, jedno na řádek); ostatní strany přeskočit, "
-                         "např. strany, které model neviděl při tréninku")
+                    help="file with image names (without extension, one per line); skip other pages, "
+                         "e.g. pages the model did not see in training")
     args = ap.parse_args()
 
     client = httpx.Client(timeout=120)
@@ -116,7 +116,7 @@ def main() -> int:
         for part in parts[: args.limit or None]:
             path = export / part["image"]["filename"]
             if not path.is_file():
-                print(f"chybí obrázek {path.name}", file=sys.stderr)
+                print(f"missing image {path.name}", file=sys.stderr)
                 continue
             img = Image.open(path)
             img.seek(0)
@@ -134,43 +134,43 @@ def main() -> int:
             page = {"file": path.name, "export": export.name, "regions": []}
             for region in part["regions"]:
                 zone = (region.get("typology") or {}).get("name") or "Undefined"
-                group = GROUPS.get(zone, "ostatní")
+                group = GROUPS.get(zone, "other")
                 gt = region["bbox"]
                 best, best_label = max(((iou(gt, b["bbox_px"]), b["label"]) for b in blocks), default=(0.0, None))
                 cov = covered(gt, preds, args.cover)
                 if best >= args.iou:
-                    result = "shoda"
+                    result = "match"
                 elif cov >= args.min_covered:
-                    result = "rozděleno"
+                    result = "split"
                 elif any(inside(gt, p) >= args.cover for p in preds):
-                    result = "v širším"  # text se přečte jako součást většího bloku (tabulka, formulář)
+                    result = "wider"  # text is read as part of a larger block (table, form)
                 else:
-                    result = "chybí"
+                    result = "missing"
                 stats[group][result] += 1
-                if result == "shoda":
+                if result == "match":
                     matched_labels[group][best_label] += 1
                 page["regions"].append({"zone": zone, "bbox": gt, "best_iou": round(best, 3),
                                         "covered": round(cov, 3), "result": result})
             details.append(page)
-            print(f"{export.name[:22]} {path.name}: {len(part['regions'])} oblastí, {len(preds)} bloků",
+            print(f"{export.name[:22]} {path.name}: {len(part['regions'])} regions, {len(preds)} blocks",
                   file=sys.stderr)
 
-    print(f"\nStran: {len(details)}, průměrná doba rozvržení: {sum(times) / max(len(times), 1):.2f} s\n")
-    print(f"{'skupina':24s} {'oblastí':>8s} {'shoda':>7s} {'rozděl.':>8s} {'v širším':>9s} {'chybí':>7s} {'pokryto':>8s}")
+    print(f"\nPages: {len(details)}, mean layout time: {sum(times) / max(len(times), 1):.2f} s\n")
+    print(f"{'group':24s} {'regions':>8s} {'match':>7s} {'split':>8s} {'wider':>9s} {'missing':>7s} {'covered':>8s}")
     total = collections.Counter()
     for group, c in sorted(stats.items(), key=lambda kv: -sum(kv[1].values())):
         n = sum(c.values())
         total.update(c)
-        found = 1 - c["chybí"] / n
-        print(f"{group:24s} {n:8d} {c['shoda']:7d} {c['rozděleno']:8d} {c['v širším']:9d} {c['chybí']:7d} "
+        found = 1 - c["missing"] / n
+        print(f"{group:24s} {n:8d} {c['match']:7d} {c['split']:8d} {c['wider']:9d} {c['missing']:7d} "
               f"{found:8.0%}")
     n = sum(total.values())
-    print(f"{'celkem':24s} {n:8d} {total['shoda']:7d} {total['rozděleno']:8d} {total['v širším']:9d} "
-          f"{total['chybí']:7d} {1 - total['chybí'] / n:8.0%}")
-    print("\nTřída bloku u shod (nejčastější):")
+    print(f"{'total':24s} {n:8d} {total['match']:7d} {total['split']:8d} {total['wider']:9d} "
+          f"{total['missing']:7d} {1 - total['missing'] / n:8.0%}")
+    print("\nBlock class of matches (most common):")
     for group, c in sorted(matched_labels.items(), key=lambda kv: -sum(kv[1].values())):
         print(f"  {group:24s} " + ", ".join(f"{k} {v}" for k, v in c.most_common(4)))
-    print("\nTřídy modelu:", ", ".join(f"{k} {v}" for k, v in pred_labels.most_common()))
+    print("\nModel classes:", ", ".join(f"{k} {v}" for k, v in pred_labels.most_common()))
     if args.out:
         args.out.write_text(json.dumps(details, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0

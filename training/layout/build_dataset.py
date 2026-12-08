@@ -1,21 +1,21 @@
-"""Datová sada pro dotrénování PP-DocLayoutV3 se třídou `handwriting` (formát COCO).
+"""Dataset for fine-tuning PP-DocLayoutV3 with the `handwriting` class (COCO format).
 
-Zdroje:
-  * LADaS (Inria, CC-BY-4.0), parquet z Hugging Face `almanach/LADaS`, rozdělení train/validation/test
-    převzaté beze změny;
-  * volitelně exporty z eScriptoria (JSON, SegmOnto) – anotace AMČR. Strany se rozdělí podle
-    dokumentu do train/val/test (`--escriptorium-split`), stejný soubor nikdy ve dvou částech.
+Sources:
+  * LADaS (Inria, CC-BY-4.0), parquet from Hugging Face `almanach/LADaS`, train/validation/test
+    split taken over unchanged;
+  * optionally eScriptorium exports (JSON, SegmOnto) – AMČR annotations. Pages are split by
+    document into train/val/test (`--escriptorium-split`); a file is never in two splits.
 
-Třídy a převod zón: `mapping.yaml`. Výstup:
+Classes and zone mapping: `mapping.yaml`. Output:
 
   OUT/
     images/{train,val,test}/<id>.<ext>
-    annotations/instances_{train,val,test}.json      COCO: bbox [x, y, w, h] v pixelech,
-                                                      segmentation (polygon; u LADaS obdélník)
-    stats.json                                        počty tříd po částech a zdrojích
-    MANIFEST.json                                     zdroje, revize, licence, parametry
+    annotations/instances_{train,val,test}.json      COCO: bbox [x, y, w, h] in pixels,
+                                                      segmentation (polygon; rectangle for LADaS)
+    stats.json                                        class counts per split and source
+    MANIFEST.json                                     sources, revisions, licences, parameters
 
-Použití:
+Usage:
   python training/layout/build_dataset.py --ladas ~/.cache/aiscr-atr/datasets/ladas \\
       --escriptorium EXPORT_DIR [EXPORT_DIR ...] --out ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw
 """
@@ -49,7 +49,7 @@ class Mapping:
         self.unknown: collections.Counter = collections.Counter()
 
     def resolve(self, zone: str | None, box: list[float], width: int, height: int) -> str | None:
-        """Vrátí cílovou třídu, nebo None (vypustit)."""
+        """Return the target class, or None (drop)."""
         target = self.zones.get(zone or "Undefined")
         if target is None:
             self.unknown[zone] += 1
@@ -57,11 +57,11 @@ class Mapping:
         if target == "drop":
             return None
         if target == "rule:notes":
-            # Poznámka dole přes velkou část šířky je poznámka pod čarou, jinak marginálie.
+            # A note at the bottom spanning most of the width is a footnote, otherwise a marginal note.
             _, y, w, h = box
             return "footnote" if (y + h / 2) > 0.6 * height and w > 0.4 * width else "aside_text"
         if target not in self.ids:
-            raise ValueError(f"zóna {zone} → neznámá třída {target}")
+            raise ValueError(f"zone {zone} → unknown class {target}")
         return target
 
 
@@ -127,7 +127,7 @@ def add_escriptorium(exports: list[Path], mapping: Mapping, coco: Coco, out: Pat
             part = json.loads(line)
             if (export / part["image"]["filename"]).is_file():
                 pages.append((export, part))
-    # Rozdělení podle souboru (jedna strana = jeden dokument AMČR); deterministické.
+    # Split by file (one page = one AMČR document); deterministic.
     keys = sorted({p["image"]["filename"].rsplit(".", 1)[0] for _, p in pages})
     random.Random(seed).shuffle(keys)
     n_train = round(len(keys) * split_ratio[0])
@@ -162,9 +162,9 @@ def add_escriptorium(exports: list[Path], mapping: Mapping, coco: Coco, out: Pat
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ladas", type=Path, required=True, help="složka s data/*.parquet z almanach/LADaS")
+    ap.add_argument("--ladas", type=Path, required=True, help="directory with data/*.parquet from almanach/LADaS")
     ap.add_argument("--ladas-revision", default="2c1f39f34bd05d15a2f384621ce0e00ac6824623")
-    ap.add_argument("--escriptorium", type=Path, nargs="*", default=[], help="exporty eScriptoria (JSON)")
+    ap.add_argument("--escriptorium", type=Path, nargs="*", default=[], help="eScriptorium exports (JSON)")
     ap.add_argument("--escriptorium-split", type=float, nargs=3, default=(0.6, 0.2, 0.2))
     ap.add_argument("--seed", type=int, default=13)
     ap.add_argument("--mapping", type=Path, default=HERE / "mapping.yaml")
@@ -207,20 +207,20 @@ def main() -> int:
                      "revision": args.ladas_revision, "licence": "CC-BY-4.0",
                      "credit": "Clérice, Janès et al., ALMANaCH, Inria"}]
                    + ([{"name": "AMČR (eScriptorium, SegmOnto)", "exports": [p.name for p in args.escriptorium],
-                        "licence": "interní, nezveřejňovat", "split": list(args.escriptorium_split),
+                        "licence": "internal, do not publish", "split": list(args.escriptorium_split),
                         "seed": args.seed}] if args.escriptorium else []),
         "mapping": args.mapping.name,
         "mapping_sha1": hashlib.sha1(args.mapping.read_bytes()).hexdigest(),
     }
     (args.out / "MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    print(f"{'třída':18s} {'train':>7s} {'val':>6s} {'test':>6s}")
+    print(f"{'class':18s} {'train':>7s} {'val':>6s} {'test':>6s}")
     for c in mapping.classes:
         row = stats["by_class"][c]
         print(f"{c:18s} {row['train']:7d} {row['val']:6d} {row['test']:6d}")
-    print("obrázky:", {s: len(coco.data[s]["images"]) for s in SPLITS})
+    print("images:", {s: len(coco.data[s]["images"]) for s in SPLITS})
     if mapping.unknown:
-        print("zóny bez mapy (vypuštěny):", dict(mapping.unknown))
+        print("unmapped zones (dropped):", dict(mapping.unknown))
     return 0
 
 

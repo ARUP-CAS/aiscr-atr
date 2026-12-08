@@ -1,11 +1,11 @@
-"""Převod PP-DocLayoutV3 (transformers) do ONNX a ověření shody s PyTorch.
+"""Export PP-DocLayoutV3 (transformers) to ONNX and check that it matches PyTorch.
 
-Výstupy grafu: logits [1, 300, C], pred_boxes [1, 300, 4] (cx, cy, w, h; 0–1),
-order_logits [1, 300, 300]. Masky (polygony) se nevyvážejí, potrubí je nepoužívá.
+Graph outputs: logits [1, 300, C], pred_boxes [1, 300, 4] (cx, cy, w, h; 0–1),
+order_logits [1, 300, 300]. Masks (polygons) are not exported; the pipeline does not use them.
 
-  python export_onnx.py --out model.onnx [--model-id ID --revision REV] [--check obrázek.png ...]
+  python export_onnx.py --out model.onnx [--model-id ID --revision REV] [--check image.png ...]
 
-Funguje i pro dotrénovaný model (--model-id /cesta/k/runs/hw-v1/best --revision main).
+Also works for a fine-tuned model (--model-id /path/to/runs/hw-v1/best --revision main).
 """
 
 from __future__ import annotations
@@ -34,10 +34,10 @@ class Wrapper(torch.nn.Module):
 
 
 def _constant_position_embedding() -> None:
-    """Poziční embedding se počítá ve float64, který ONNX Runtime pro Cos/Sin nemá.
+    """The position embedding is computed in float64, which ONNX Runtime lacks for Cos/Sin.
 
-    Závisí jen na tvaru vstupu (pevně 800 × 800), takže se při exportu spočítá mimo
-    trasování a do grafu se vloží jako konstanta.
+    It depends only on the input shape (fixed 800 × 800), so during export it is computed
+    outside tracing and embedded in the graph as a constant.
     """
     import transformers.models.pp_doclayout_v3.modeling_pp_doclayout_v3 as modeling
 
@@ -68,7 +68,7 @@ def main() -> int:
     ap.add_argument("--revision", default="e4f489dc536556fc1be02b973ba06756e0d4a2ac")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--opset", type=int, default=17)
-    ap.add_argument("--check", type=Path, nargs="*", default=[], help="obrázky pro ověření shody")
+    ap.add_argument("--check", type=Path, nargs="*", default=[], help="images to check the ONNX output against PyTorch")
     args = ap.parse_args()
 
     model = AutoModelForObjectDetection.from_pretrained(args.model_id, revision=args.revision).eval()
@@ -85,7 +85,7 @@ def main() -> int:
     meta = {"model_id": args.model_id, "revision": args.revision, "labels": labels, "size": SIZE,
             "opset": args.opset}
     args.out.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"uloženo {args.out} ({args.out.stat().st_size / 1e6:.0f} MB)")
+    print(f"saved {args.out} ({args.out.stat().st_size / 1e6:.0f} MB)")
 
     if args.check:
         import onnxruntime as ort
@@ -101,7 +101,7 @@ def main() -> int:
             got = session.run(None, {"pixel_values": x})
             t_onnx = time.time() - t
             diffs = [float(np.abs(a - b).max()) for a, b in zip(ref, got)]
-            print(f"{path.name}: max rozdíl logits {diffs[0]:.2e}, boxy {diffs[1]:.2e}, pořadí {diffs[2]:.2e}; "
+            print(f"{path.name}: max diff logits {diffs[0]:.2e}, boxes {diffs[1]:.2e}, order {diffs[2]:.2e}; "
                   f"torch {t_torch:.2f} s, onnx {t_onnx:.2f} s")
     return 0
 

@@ -1,12 +1,12 @@
-"""Pořadí čtení.
+"""Reading order.
 
-`model`  – ponechá pořadí, které vrátil model rozvržení (PP-DocLayoutV3 ho předpovídá);
-           bloky bez pořadí zařadí podle polohy.
-`xycut`  – rekurzivní XY-cut: stranu dělí podle mezer mezi bloky střídavě vodorovně
-           a svisle, pak čte shora dolů a zleva doprava. Záhlaví na začátek,
-           poznámky pod čarou a zápatí na konec.
+`model`  – keeps the order returned by the layout model (PP-DocLayoutV3 predicts it);
+           blocks without an order are placed by position.
+`xycut`  – recursive XY-cut: splits the page along gaps between blocks, alternating
+           horizontally and vertically, then reads top to bottom and left to right.
+           Headers go first, footnotes and footers last.
 
-Oba algoritmy jsou obecné, nezávislé na typu dokumentu.
+Both algorithms are generic and independent of the document type.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ class ModelReadingOrder:
 class XYCutReadingOrder:
     def __init__(self, min_gap_pt: float = 3.0, sections: bool = True) -> None:
         self.min_gap_pt = min_gap_pt
-        self.sections = sections  # záhlaví první, poznámky a zápatí poslední
+        self.sections = sections  # headers first, footnotes and footers last
 
     def order(self, blocks: list[LayoutBlock], geometry: PageGeometry) -> list[LayoutBlock]:
         if self.sections:
@@ -59,11 +59,11 @@ class XYCutReadingOrder:
             groups = self._split(blocks, horizontal)
             if len(groups) > 1:
                 return [b for g in groups for b in self._cut(g, not horizontal)]
-        # Nedělitelné (bloky se v obou osách překrývají): shora dolů, zleva doprava.
+        # Not splittable (blocks overlap on both axes): top to bottom, left to right.
         return sorted(blocks, key=lambda b: (b.bbox.y0, b.bbox.x0))
 
     def _split(self, blocks: list[LayoutBlock], horizontal: bool) -> list[list[LayoutBlock]]:
-        """Rozdělí bloky podle mezer v projekci na osu y (horizontal) nebo x."""
+        """Splits blocks along gaps in their projection onto the y axis (horizontal) or the x axis."""
         lo = (lambda b: b.bbox.y0) if horizontal else (lambda b: b.bbox.x0)
         hi = (lambda b: b.bbox.y1) if horizontal else (lambda b: b.bbox.x1)
         groups: list[list[LayoutBlock]] = []

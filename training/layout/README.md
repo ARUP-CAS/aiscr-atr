@@ -1,31 +1,31 @@
-# Dotrénování PP-DocLayoutV3 se třídou `handwriting`
+# Fine-tuning PP-DocLayoutV3 with the `handwriting` class
 
-Cíl: model rozvržení se slovníkem PP-DocLayoutV3 (25 tříd) a novou třídou
-`handwriting` pro ručně psané doplňky a poznámky. Výsledný model se zveřejní
-a zapojí do služby `models/layout-ppdoclayoutv3` jako nová revize.
+Goal: a layout model with the PP-DocLayoutV3 label set (25 classes) plus a new
+`handwriting` class for handwritten additions and notes. The resulting model will be
+published and plugged into the `models/layout-ppdoclayoutv3` service as a new revision.
 
 ## Data
 
-| Zdroj | Stran | Licence | Použití |
+| Source | Pages | Licence | Use |
 |---|---|---|---|
-| [LADaS](https://huggingface.co/datasets/almanach/LADaS) (Inria, ALMANaCH), revize `2c1f39f` | 6 059 | CC-BY-4.0 | train/val/test podle LADaS |
-| anotace AMČR z eScriptoria (SegmOnto) | 100 | interní | train/val/test 60/20/20 podle dokumentu |
+| [LADaS](https://huggingface.co/datasets/almanach/LADaS) (Inria, ALMANaCH), revision `2c1f39f` | 6,059 | CC-BY-4.0 | train/val/test as in LADaS |
+| AMČR annotations from eScriptorium (SegmOnto) | 100 | internal | train/val/test 60/20/20 by document |
 
-Zóny SegmOnto se převádějí na třídy V3 podle [`mapping.yaml`](mapping.yaml)
-(rozhodnutí k revizi jsou označená „REVIZE“). Ručně psané doplňky
+SegmOnto zones are mapped to V3 classes according to [`mapping.yaml`](mapping.yaml)
+(decisions open for review are marked "REVIEW"). Handwritten additions
 (`MarginTextZone-ManuscriptAddendum`) → `handwriting`.
 
-Počty objektů po převodu (17. 11. 2026):
+Object counts after mapping (17 Nov 2026):
 
-| třída | train | val | test |
+| class | train | val | test |
 |---|---|---|---|
-| text | 31 675 | 5 175 | 2 587 |
-| paragraph_title | 4 570 | 830 | 472 |
-| number | 3 884 | 601 | 258 |
-| image | 3 404 | 541 | 326 |
-| figure_title | 2 515 | 361 | 199 |
-| header | 2 116 | 284 | 151 |
-| **handwriting** | **1 147** | **260** | **114** |
+| text | 31,675 | 5,175 | 2,587 |
+| paragraph_title | 4,570 | 830 | 472 |
+| number | 3,884 | 601 | 258 |
+| image | 3,404 | 541 | 326 |
+| figure_title | 2,515 | 361 | 199 |
+| header | 2,116 | 284 | 151 |
+| **handwriting** | **1,147** | **260** | **114** |
 | footnote | 685 | 80 | 40 |
 | table | 511 | 95 | 63 |
 | aside_text | 497 | 45 | 25 |
@@ -33,109 +33,110 @@ Počty objektů po převodu (17. 11. 2026):
 | footer | 333 | 45 | 24 |
 | display_formula | 226 | 46 | 15 |
 | doc_title | 156 | 27 | 14 |
-| ostatní třídy V3 | 0 | 0 | 0 |
+| other V3 classes | 0 | 0 | 0 |
 
-Třídy, které data nemají (abstract, algorithm, chart, content, reference, …),
-doplní `to_paddlex.py` pseudo-popisky z původního modelu, aby je model nezapomněl.
+Classes missing from the data (abstract, algorithm, chart, content, reference, …)
+get pseudo-labels from the original model via `to_paddlex.py`, so the model does not forget them.
 
-## Postup
+## Procedure
 
 ```bash
-# 1. datová sada COCO (~2 GB, mimo git)
+# 1. COCO dataset (~2 GB, outside git)
 python training/layout/build_dataset.py --ladas ~/.cache/aiscr-atr/datasets/ladas \
     --escriptorium EXPORT_ZK EXPORT_DS --out ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw
 
-# 2. formát PaddleX: polygony, pořadí čtení a pseudo-popisky z původního modelu
-#    (potřebuje běžící službu rozvržení; na CPU ~1 h)
+# 2. PaddleX format: polygons, reading order and pseudo-labels from the original model
+#    (needs a running layout service; ~1 h on CPU)
 python training/layout/to_paddlex.py ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw \
     --out ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw-paddlex --layout-url http://127.0.0.1:18002
 
-# 3. trénink v PyTorch (AMD ROCm, NVIDIA CUDA i DGX Spark)
-pip install -r training/layout/requirements.txt   # + torch podle GPU, viz requirements.txt
+# 3. training in PyTorch (AMD ROCm, NVIDIA CUDA and DGX Spark)
+pip install -r training/layout/requirements.txt   # + torch for your GPU, see requirements.txt
 python training/layout/train_torch.py --data ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw-paddlex \
-    --out runs/baseline --eval-only                 # výchozí model pro srovnání
+    --out runs/baseline --eval-only                 # base model for comparison
 python training/layout/train_torch.py --data ~/.cache/aiscr-atr/datasets/ppdoclayoutv3-hw-paddlex \
     --out runs/hw-v1 --epochs 30 --batch-size 8
 
-# 4. výsledek runs/hw-v1/best je ve formátu transformers; služba rozvržení ho načte:
-#    MODEL_ID=/cesta/runs/hw-v1/best MODEL_REVISION=main
+# 4. the result runs/hw-v1/best is in transformers format; the layout service loads it with:
+#    MODEL_ID=/path/runs/hw-v1/best MODEL_REVISION=main
 ```
 
-## Kde trénovat
+## Where to train
 
-Oficiální trénink PP-DocLayoutV3 je jen v PaddleX a PaddlePaddle nemá GPU sestavení
-pro AMD (ROCm) ani pro ARM (DGX Spark). Proto `train_torch.py` trénuje přímo
-implementaci z transformers v PyTorch:
+Official PP-DocLayoutV3 training exists only in PaddleX, and PaddlePaddle has no GPU build
+for AMD (ROCm) or ARM (DGX Spark). That is why `train_torch.py` trains the transformers
+implementation directly in PyTorch:
 
-- ztráta RT-DETR z transformers (stejná rodina modelů): třídy a polohy bloků,
-  pomocné ztráty dekodéru, denoising;
-- hlava tříd se rozšíří z 25 na 26; původní třídy převezmou váhy, `handwriting`
-  startuje z vah třídy `text`;
-- hlava pořadí čtení a hlava masek jsou zmrazené (data je nemají);
-- běží na AMD RX 7900 XTX (ROCm), NVIDIA i DGX Spark; ověřeno na CPU na pár krocích.
+- RT-DETR loss from transformers (same model family): block classes and boxes,
+  auxiliary decoder losses, denoising;
+- the class head is extended from 25 to 26; the original classes keep their weights,
+  `handwriting` starts from the weights of the `text` class;
+- the reading-order head and the mask head are frozen (the data has neither);
+- runs on AMD RX 7900 XTX (ROCm), NVIDIA and DGX Spark; verified on CPU for a few steps.
 
-Pořadí čtení se tak netrénuje, ale ani nezhorší přímo; změna sdílených vrstev
-ho může ovlivnit, proto ho po tréninku zkontrolovat.
+Reading order is therefore not trained, but not directly degraded either; changes to the
+shared layers can affect it, so check it after training.
 
-## Výsledky
+## Results
 
-### Běh `hw-v1` (17. 11. 2026, RX 7900 XTX, ROCm 6.4)
+### Run `hw-v1` (17 Nov 2026, RX 7900 XTX, ROCm 6.4)
 
-Učící krok 5e-5 (páteř 5e-6), dávka 8, bf16, asi 5 minut na epochu. Zastaveno po 15 epochách;
-nejlepší je 4. epocha. Celkové mAP pak klesalo jen kvůli vzácným třídám s pseudo-popisky
-(`algorithm`, `chart`), hlavní třídy se neměnily. Proto se nejlepší model nově vybírá podle
-AP50 tříd s ručními anotacemi.
+Learning rate 5e-5 (backbone 5e-6), batch 8, bf16, about 5 minutes per epoch. Stopped after
+15 epochs; the best is epoch 4. Overall mAP then declined only because of rare pseudo-labelled
+classes (`algorithm`, `chart`); the main classes did not change. The best model is therefore
+now selected by AP50 of the manually annotated classes.
 
-Pokrytí anotovaných oblastí na stranách AMČR mimo trénovací část
-(`scripts/eval_layout_segmonto.py --only`, 38 stran, 833 oblastí):
+Coverage of annotated regions on AMČR pages outside the training split
+(`scripts/eval_layout_segmonto.py --only`, 38 pages, 833 regions):
 
-| oblast | původní PP-DocLayoutV3 | `hw-v1` |
+| region | original PP-DocLayoutV3 | `hw-v1` |
 |---|---|---|
-| rukopisný doplněk (16) | 38 % | 81 % |
-| záhlaví a zápatí (17) | 24 % | 100 % |
-| formulář (97) | 79 % | 99 % |
-| podpis, datum, adresa (39) | 82 % | 97 % |
-| nadpis (18) | 89 % | 100 % |
-| odstavec (60) | 93 % | 100 % |
-| celkem | 88 % | 99 % |
+| handwritten addition (16) | 38 % | 81 % |
+| header and footer (17) | 24 % | 100 % |
+| form (97) | 79 % | 99 % |
+| signature, date, address (39) | 82 % | 97 % |
+| heading (18) | 89 % | 100 % |
+| paragraph (60) | 93 % | 100 % |
+| total | 88 % | 99 % |
 
-Z 13 nalezených ručních doplňků má 11 třídu `handwriting`. Vzorek je malý a 20 z 38 stran
-bylo ve validační části, podle které se vybírala epocha (na váhách se nepodílely).
+Of the 13 handwritten additions found, 11 have the class `handwriting`. The sample is small,
+and 20 of the 38 pages were in the validation split used to select the epoch (they did not
+contribute to the weights).
 
-### Běh `hw-v2` (17. 11. 2026)
+### Run `hw-v2` (17 Nov 2026)
 
-Učící krok 2e-5 (páteř 2e-6), 12 epoch, nejlepší model podle AP50 anotovaných tříd.
-Validace roste plynule a od 5. epochy se drží (AP50 anotovaných tříd 0,744–0,751,
-`handwriting` AP50 0,62–0,69); nejlepší je 7. epocha.
+Learning rate 2e-5 (backbone 2e-6), 12 epochs, best model by AP50 of the annotated classes.
+Validation rises smoothly and holds from epoch 5 on (AP50 of annotated classes 0.744–0.751,
+`handwriting` AP50 0.62–0.69); the best is epoch 7.
 
-Srovnání obou běhů:
+Comparison of both runs:
 
 | | `hw-v1` | `hw-v2` |
 |---|---|---|
-| validace: mAP anotovaných tříd | 0,506 | 0,505 |
-| validace: mAP všech tříd | 0,431 | 0,434 |
-| AMČR mimo trénink: pokryto | 99 % (chybí 5) | 99 % (chybí 6) |
-| AMČR: rukopisný doplněk pokryt | 81 % (11× `handwriting`) | 81 % (11× `handwriting`) |
-| AMČR: přesná shoda bloku s oblastí | 324 | 259 |
-| AMČR: bloků `text` / `table` | 396 / 58 | 199 / 62 |
+| validation: mAP of annotated classes | 0.506 | 0.505 |
+| validation: mAP of all classes | 0.431 | 0.434 |
+| AMČR outside training: covered | 99 % (5 missing) | 99 % (6 missing) |
+| AMČR: handwritten addition covered | 81 % (11× `handwriting`) | 81 % (11× `handwriting`) |
+| AMČR: exact block–region match | 324 | 259 |
+| AMČR: `text` / `table` blocks | 396 / 58 | 199 / 62 |
 
-Oba modely jsou na validaci i v pokrytí rovnocenné. `hw-v1` vrací navíc jednotlivá pole
-formuláře jako textové bloky uvnitř bloku tabulky; ty úprava překryvů (`layout_refiner`)
-vypustí jako vnořené. Po ní vychází formulář jako jeden blok tabulky takto
-(47 formulářů na 38 stranách AMČR mimo trénink):
+Both models are equivalent on validation and coverage. `hw-v1` additionally returns individual
+form fields as text blocks inside the table block; the overlap refinement (`layout_refiner`)
+drops them as nested. After that step, forms come out as a single table block as follows
+(47 forms on 38 AMČR pages outside training):
 
 | | `hw-v1` | `hw-v2` |
 |---|---|---|
-| formulář jako jeden blok `table` | 43/47 (91 %) | 40/47 (85 %) |
-| bloků uvnitř formuláře (průměr) | 1,4 | 1,7 |
+| form as a single `table` block | 43/47 (91 %) | 40/47 (85 %) |
+| blocks inside a form (mean) | 1.4 | 1.7 |
 
-Pro požadavek „formulář = jedna tabulka“ tedy v potrubí vychází o něco lépe `hw-v1`;
-rozdíl jsou 3 formuláře na malém vzorku. `hw-v2` má stabilnější průběh tréninku.
+For the requirement "form = one table", `hw-v1` therefore does slightly better in the pipeline;
+the difference is 3 forms on a small sample. `hw-v2` has a more stable training curve.
 
-## Otevřené body
+## Open points
 
-- Mapa zón potvrzená 17. 11. 2026 (formuláře jako `table`).
-- Anotace AMČR smí do tréninku (17. 11. 2026); zveřejní se model, ne data.
-- Hlava pořadí čtení se zatím netrénuje; vlastní anotace pořadí by umožnily ji dotrénovat.
-- Zveřejnění: běh `hw-v1` je na Hugging Face jako `aiscr/ArchaeoDocLayout`, značka `v0.1`
-  (Apache-2.0, zatím soukromý repozitář); `hw-v2` zůstává jen na trénovacím stroji.
+- Zone mapping confirmed on 17 Nov 2026 (forms as `table`).
+- AMČR annotations may be used for training (17 Nov 2026); the model is published, not the data.
+- The reading-order head is not trained yet; our own reading-order annotations would allow fine-tuning it.
+- Publication: run `hw-v1` is on Hugging Face as `aiscr/ArchaeoDocLayout`, tag `v0.1`
+  (Apache-2.0, still a private repository); `hw-v2` stays only on the training machine.

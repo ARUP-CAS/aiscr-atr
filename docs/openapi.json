@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "aiscr-atr",
-  "description": "Otevřená služba ATR: z dokumentu (PDF, sken, obrázek) vytvoří `atr/docproc-json` (rozvržení, bloky s typem, polohou, pořadím čtení a textem; routing každé strany). Chyby mají tvar `{status, reason, detail}`: 400 neplatný požadavek, 413 příliš velký soubor, 422 nečitelný vstup nebo trvalé selhání zpracování (`all_engines_failed`, `layout_rejected`; opakování nepomůže), 503 dočasně nedostupná služba modelu (zopakovat), 500 neplatný výstup.",
+  "description": "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` (layout, blocks with type, position, reading order and text; routing of every page). Errors have the shape `{status, reason, detail}`: 400 invalid request, 413 file too large, 422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`; retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output.",
   "license": {
    "name": "MIT"
   },
@@ -99,7 +99,7 @@
      "forced_pages": {
       "type": "string",
       "title": "Forced Pages",
-      "description": "JSON {\"číslo strany\": \"důvod\"}",
+      "description": "JSON {\"page number\": \"reason\"}",
       "default": "{}"
      },
      "sha512": {
@@ -116,7 +116,7 @@
      "paradata": {
       "type": "boolean",
       "title": "Paradata",
-      "description": "vrátit {docproc, paradata} místo samotného výstupu",
+      "description": "return {docproc, paradata} instead of the output alone",
       "default": false
      }
     },

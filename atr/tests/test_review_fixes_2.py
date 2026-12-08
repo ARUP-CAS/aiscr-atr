@@ -1,4 +1,4 @@
-"""Regresní testy k nálezům z druhé revize kódu (listopad 2026)."""
+"""Regression tests for findings from the second code review (November 2026)."""
 
 from __future__ import annotations
 
@@ -53,12 +53,12 @@ def _png(size=(100, 100)) -> bytes:
     return buf.getvalue()
 
 
-# --- 1. bitová hloubka a průhlednost ---------------------------------------------
+# --- 1. bit depth and transparency ----------------------------------------------
 
 
 def test_16bit_grayscale_scan_is_not_rendered_white():
-    img = Image.new("I", (200, 100), 60000)          # světlé pozadí
-    img.paste(2000, (50, 30, 150, 70))               # tmavý obdélník („text“)
+    img = Image.new("I", (200, 100), 60000)          # light background
+    img.paste(2000, (50, 30, 150, 70))               # dark rectangle ("text")
     img = img.convert("I;16")
     assert img.getextrema() == (2000, 60000)
     buf = io.BytesIO()
@@ -69,7 +69,7 @@ def test_16bit_grayscale_scan_is_not_rendered_white():
 
 
 def test_transparent_png_gets_white_background():
-    img = Image.new("RGBA", (200, 100), (0, 0, 0, 0))  # průhledné pozadí
+    img = Image.new("RGBA", (200, 100), (0, 0, 0, 0))  # transparent background
     ImageDraw.Draw(img).rectangle((50, 30, 150, 70), fill=(0, 0, 0, 255))
     buf = io.BytesIO()
     img.save(buf, format="PNG", dpi=(300, 300))
@@ -78,7 +78,7 @@ def test_transparent_png_gets_white_background():
     assert out.getpixel((100, 50)) == 0
 
 
-# --- 2. sken zabalený ve Form XObject ----------------------------------------------
+# --- 2. scan wrapped in a Form XObject ---------------------------------------------
 
 
 def test_scan_inside_form_xobject_counts_as_image_coverage():
@@ -111,7 +111,7 @@ def test_scan_inside_form_xobject_counts_as_image_coverage():
     assert verdict.verdict is TextLayerVerdict.OCR
 
 
-# --- 3. bloky rozvržení se oříznou na stranu ------------------------------------------
+# --- 3. layout blocks are clamped to the page ----------------------------------------
 
 
 def test_layout_blocks_are_clamped_to_page():
@@ -121,7 +121,7 @@ def test_layout_blocks_are_clamped_to_page():
                    {"label": "text", "bbox_px": [120, 10, 130, 20], "confidence": 0.9, "order": 1}]})))
     geometry = PageGeometry(1, 100, 100, 0)
     blocks = detector.detect(PageImage(1, 72, 101, 101, _png()), geometry)
-    assert len(blocks) == 1  # blok celý mimo stranu vypadl
+    assert len(blocks) == 1  # block entirely outside the page dropped
     b = blocks[0].bbox
     assert (b.x0, b.y0, b.x1, b.y1) == (0, 10, 100, 100)
 
@@ -132,12 +132,12 @@ def test_layout_info_is_refreshed(monkeypatch):
     detector.client = httpx.Client(transport=httpx.MockTransport(
         lambda request: httpx.Response(200, json={"model": "m", "version": next(versions)})))
     assert detector.info().version == "v1"
-    assert detector.info().version == "v1"  # v rámci TTL z mezipaměti
+    assert detector.info().version == "v1"  # from cache within the TTL
     monkeypatch.setattr(layout_http, "INFO_TTL_S", 0.0)
     assert detector.info().version == "v2"
 
 
-# --- 4. příliš velký obrázek je chyba vstupu ------------------------------------------
+# --- 4. an oversized image is an input error ------------------------------------------
 
 
 def test_decompression_bomb_is_input_error(monkeypatch):
@@ -149,7 +149,7 @@ def test_decompression_bomb_is_input_error(monkeypatch):
     assert err.value.reason == "image_too_large"
 
 
-# --- 5. poškozený strom stran -----------------------------------------------------------
+# --- 5. broken page tree ---------------------------------------------------------------
 
 
 def test_broken_page_tree_is_input_error():
@@ -163,13 +163,13 @@ def test_broken_page_tree_is_input_error():
     c.save()
     data = buf.getvalue()
     assert b"/Count 1" in data
-    broken = data.replace(b"/Count 1", b"/Count 3")  # strom stran slibuje víc stran, než má
+    broken = data.replace(b"/Count 1", b"/Count 3")  # page tree promises more pages than it has
     with pytest.raises(InputError) as err:
         _open(broken)
     assert err.value.reason == "unreadable_document"
 
 
-# --- 6. strany se načítají postupně ------------------------------------------------------
+# --- 6. pages are loaded lazily ---------------------------------------------------------
 
 
 def test_image_frames_are_decoded_on_demand():
@@ -179,7 +179,7 @@ def test_image_frames_are_decoded_on_demand():
     doc = _open(buf.getvalue())
     try:
         assert len(doc.pages) == 3
-        assert not hasattr(doc, "frames")  # žádný seznam dekódovaných snímků
+        assert not hasattr(doc, "frames")  # no list of decoded frames
         renderer = PdfiumRenderer()
         got = [Image.open(io.BytesIO(renderer.render(doc, n, 300).png)).getpixel((5, 5)) for n in (3, 1, 2)]
     finally:
@@ -196,17 +196,17 @@ def test_pdf_keeps_only_one_page_loaded(tmp_path_factory):
     generate.generate(out)
     doc = _open((out / "mixed.pdf").read_bytes())
     try:
-        assert doc._current is None  # při otevření se čte jen geometrie
+        assert doc._current is None  # only geometry is read on open
         first = doc.page(1)
         assert doc.page(1) is first
         doc.page(3)
         assert doc._current[0] == 3
-        assert PdfiumTextLayerReader().read(doc, 1).lines  # návrat na dřívější stranu funguje
+        assert PdfiumTextLayerReader().read(doc, 1).lines  # going back to an earlier page works
     finally:
         doc.close()
 
 
-# --- 7. useknutý blok se jednou zkusí znovu s větším limitem ---------------------------------
+# --- 7. a truncated block is retried once with a higher limit ---------------------------------
 
 
 def test_truncated_block_is_retried_with_more_tokens():
@@ -231,7 +231,7 @@ def test_truncated_block_is_retried_with_more_tokens():
         always.recognize(PageImage(1, 72, 100, 100, _png()), block)
 
 
-# --- 8. UserUnit v komprimovaných objektech ---------------------------------------------------
+# --- 8. UserUnit in compressed objects --------------------------------------------------------
 
 
 def test_user_unit_is_read_when_objects_are_compressed(monkeypatch):
@@ -245,15 +245,15 @@ def test_user_unit_is_read_when_objects_are_compressed(monkeypatch):
             self.pages = [{"/UserUnit": 2}, {}]
 
     monkeypatch.setattr(pypdf, "PdfReader", FakeReader)
-    # klíč není v čitelných bajtech, ale soubor má komprimované objekty → pypdf se zeptáme
+    # the key is not in the readable bytes, but the file has compressed objects → ask pypdf
     assert pdfium_document._user_units(b"%PDF-1.7 ... /Type /ObjStm ...", 2) == [2.0, 1.0]
     assert calls
     calls.clear()
     assert pdfium_document._user_units(b"%PDF-1.4 bez objektovych proudu", 2) == [1.0, 1.0]
-    assert not calls  # obyčejné PDF bez klíče pypdf nevolá
+    assert not calls  # a plain PDF without the key does not call pypdf
 
 
-# --- 9. příkazová řádka vydává bajty, ke kterým patří otisk -------------------------------------
+# --- 9. the CLI emits the bytes the hash belongs to ---------------------------------------------
 
 
 def test_cli_output_matches_paradata_hash(tmp_path, capfdbinary):
@@ -266,7 +266,7 @@ def test_cli_output_matches_paradata_hash(tmp_path, capfdbinary):
                   "text_assigner": {"adapter": "overlap"}, "assembler": {"adapter": "docproc"}},
         "recognizers": {"text": {"adapter": "fake"}}, "recognize": {"text": "text"},
         "pipeline": {"render_dpi": 72},
-    }), encoding="utf-8")  # JSON je platný YAML
+    }), encoding="utf-8")  # JSON is valid YAML
     source = tmp_path / "doc.json"
     source.write_text(json.dumps(DOC), encoding="utf-8")
     para_path = tmp_path / "para.json"
@@ -277,7 +277,7 @@ def test_cli_output_matches_paradata_hash(tmp_path, capfdbinary):
     assert len(out) == result["contentSize"]
 
 
-# --- 10. potrubí se sestaví při startu ---------------------------------------------------------
+# --- 10. the pipeline is built at startup ------------------------------------------------------
 
 
 def test_pipeline_is_built_at_startup(monkeypatch):
@@ -285,7 +285,7 @@ def test_pipeline_is_built_at_startup(monkeypatch):
     pipeline = make_pipeline()
     monkeypatch.setattr(api, "get_pipeline", lambda: built.append(True) or pipeline)
     with TestClient(api.app) as client:
-        assert built  # ještě před prvním požadavkem
+        assert built  # before the first request
         assert client.get("/health").json() == {"status": "ok"}
 
 

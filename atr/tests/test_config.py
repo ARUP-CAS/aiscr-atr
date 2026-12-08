@@ -30,5 +30,5 @@ def test_unknown_block_type_is_reported():
 
 
 def test_unknown_adapter_lists_available():
-    with pytest.raises(registry.RegistryError, match="dostupné"):
+    with pytest.raises(registry.RegistryError, match="available"):
         registry.create("layout", "neexistuje")

@@ -1,12 +1,12 @@
-"""Paradata k výstupu `atr/docproc-json`: čím, z čeho a jak výstup vznikl.
+"""Paradata for the `atr/docproc-json` output: by what, from what and how the output was produced.
 
-Tvar vychází z RO-Crate Process Run Crate (https://w3id.org/ro/wfrun/process):
-jedna `CreateAction` s nástroji (`instrument`, každá komponenta potrubí zvlášť
-s verzí, licencí a parametry), vstupem (`object`) a výsledkem (`result`).
-Data o běhu, která do výstupu nepatří (kontrakt #17, bod 3), jsou tady.
+The shape follows RO-Crate Process Run Crate (https://w3id.org/ro/wfrun/process):
+one `CreateAction` with instruments (`instrument`, each pipeline component separately
+with version, licence and parameters), input (`object`) and result (`result`).
+Run data that does not belong in the output (contract #17, item 3) lives here.
 
-Otisk výsledku je SHA-512 kanonické serializace výstupu (`canonical_json`):
-UTF-8, bez mezer, pořadí klíčů zachované. Kdo výstup ukládá, ukládá právě tyto bajty.
+The result fingerprint is SHA-512 of the canonical serialization of the output (`canonical_json`):
+UTF-8, no whitespace, key order preserved. Whoever stores the output stores exactly these bytes.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def build(result: DocumentResult, output: dict) -> dict:
     instruments = []
     for n, c in enumerate(result.components):
         entry = {
-            # pořadové číslo drží @id jedinečné i pro více rozpoznávačů nad stejným modelem
+            # the sequence number keeps @id unique even for several recognizers using the same model
             "@id": f"#component-{n:02d}-{c.port}",
             "@type": "SoftwareApplication",
             "name": c.name,
@@ -59,7 +59,7 @@ def build(result: DocumentResult, output: dict) -> dict:
     action = {
         "@id": "#atr-run",
         "@type": "CreateAction",
-        "name": "ATR: rozvržení a text dokumentu",
+        "name": "ATR: document layout and text",
         "agent": {"@id": "#atr-service", "@type": "SoftwareApplication",
                   "name": "aiscr-atr", "softwareVersion": __version__},
         "instrument": instruments,

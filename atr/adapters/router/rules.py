@@ -1,4 +1,4 @@
-"""Směrování stran podle pravidel."""
+"""Rule-based page routing."""
 
 from __future__ import annotations
 
@@ -17,12 +17,12 @@ from atr.registry import register
 
 @register("router", "rules")
 class RulesRouter:
-    """Pořadí pravidel:
+    """Rule order:
 
-    1. vynucená strana → `forced` s důvodem od volajícího;
-    2. použitelná textová vrstva → `digital`;
-    3. verdikt `blank` → `empty`;
-    4. ostatní → `ocr` s verdiktem textové vrstvy jako důvodem.
+    1. forced page → `forced` with the reason given by the caller;
+    2. usable text layer → `digital`;
+    3. verdict `blank` → `empty`;
+    4. anything else → `ocr` with the text layer verdict as the reason.
     """
 
     def decide(
@@ -38,8 +38,8 @@ class RulesRouter:
         if judgement.verdict is TextLayerVerdict.DIGITAL:
             return RouteDecision(n, Route.DIGITAL, judgement.reason)
         if judgement.verdict is TextLayerVerdict.BLANK:
-            # Vestavěný verdikt `blank` nevydává (bez textu nejde sken od prázdné strany
-            # rozlišit, prázdnost pozná potrubí podle rozvržení); jiný adaptér verdiktu může.
+            # The built-in judge never returns `blank` (without text a scan cannot be told apart
+            # from an empty page; the pipeline detects emptiness from the layout); another judge adapter may.
             return RouteDecision(n, Route.EMPTY, judgement.reason)
         return RouteDecision(n, Route.OCR, f"text_layer_{judgement.verdict.value}: {judgement.reason}")
 

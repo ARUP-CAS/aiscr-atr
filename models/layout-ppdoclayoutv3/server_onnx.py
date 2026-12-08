@@ -1,7 +1,7 @@
-"""Služba rozvržení nad ONNX Runtime: stejné rozhraní jako server.py, bez PyTorch.
+"""Layout service on ONNX Runtime: same interface as server.py, without PyTorch.
 
-Model: výstup export_onnx.py (model.onnx + model.json s třídami). Následné zpracování
-odpovídá PPDocLayoutV3ImageProcessor.post_process_object_detection (bez polygonů).
+Model: output of export_onnx.py (model.onnx + model.json with labels). Post-processing
+matches PPDocLayoutV3ImageProcessor.post_process_object_detection (without polygons).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ MODEL_PATH = os.environ.get("MODEL_PATH", "/opt/model/model.onnx")
 THRESHOLD = float(os.environ.get("THRESHOLD", "0.3"))
 DEDUPE_IOU = float(os.environ.get("DEDUPE_IOU", "0.9"))
 MAX_PIXELS = int(os.environ.get("MAX_PIXELS", str(60_000_000)))
-THREADS = int(os.environ.get("ORT_THREADS", "0"))  # 0 = podle počtu jader
+THREADS = int(os.environ.get("ORT_THREADS", "0"))  # 0 = number of cores
 
 
 def _load() -> None:
@@ -52,7 +52,7 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
 
 
 def order_sequence(order_logits: np.ndarray) -> np.ndarray:
-    """Pořadí čtení pro každý dotaz (stejně jako PPDocLayoutV3ImageProcessor._get_order_seqs)."""
+    """Reading order for each query (same as PPDocLayoutV3ImageProcessor._get_order_seqs)."""
     scores = _sigmoid(order_logits)
     votes = np.triu(scores, k=1).sum(axis=0) + np.tril(1.0 - scores.T, k=-1).sum(axis=0)
     pointers = np.argsort(votes, kind="stable")
@@ -78,7 +78,7 @@ def postprocess(logits, boxes, order_logits, width: int, height: int, threshold:
 @app.get("/health")
 def health() -> dict:
     if "session" not in _state:
-        raise HTTPException(503, "model se načítá")
+        raise HTTPException(503, "model is loading")
     return {"status": "ok"}
 
 

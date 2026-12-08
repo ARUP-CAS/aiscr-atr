@@ -1,7 +1,7 @@
 [project]
 name = "aiscr-atr"
 version = "0.1.0.dev0"
-description = "Otevřená služba ATR: rozvržení a text dokumentů do atr/docproc-json"
+description = "Open ATR service: document layout and text to atr/docproc-json"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -38,4 +38,4 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint.per-file-ignores]
-"atr/api/*" = ["B008"]  # File()/Form() ve výchozích hodnotách je vzor FastAPI
+"atr/api/*" = ["B008"]  # File()/Form() in defaults is the FastAPI pattern

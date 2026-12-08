@@ -1,8 +1,8 @@
-"""Porty potrubí: pevná rozhraní, která naplňují adaptéry.
+"""Pipeline ports: fixed interfaces implemented by adapters.
 
-Potrubí (`atr.pipeline`) volá jen tyto protokoly. Konkrétní nástroj nebo model
-je adaptér v `atr.adapters`, vybraný konfigurací. Nový model = nový adaptér
-a změna `config/pipeline.yaml`, tok potrubí se nemění.
+The pipeline (`atr.pipeline`) calls only these protocols. A concrete tool or model
+is an adapter in `atr.adapters`, selected by configuration. A new model = a new adapter
+and a change to `config/pipeline.yaml`; the pipeline flow does not change.
 """
 
 from __future__ import annotations
@@ -27,13 +27,13 @@ from atr.ports.types import (
 
 @runtime_checkable
 class Component(Protocol):
-    """Každý adaptér se umí popsat pro paradata."""
+    """Every adapter can describe itself for the paradata."""
 
     def info(self) -> ComponentInfo: ...
 
 
 class OpenedDocument(Protocol):
-    """Otevřený dokument, který vrací PageSource. Zavírá se po běhu."""
+    """An open document returned by PageSource. Closed after the run."""
 
     @property
     def pages(self) -> list[PageGeometry]: ...
@@ -42,37 +42,37 @@ class OpenedDocument(Protocol):
 
 
 class PageSource(Component, Protocol):
-    """Soubor → strany s geometrií."""
+    """File → pages with geometry."""
 
     def open(self, document: DocumentInput) -> OpenedDocument: ...
 
 
 class PageRenderer(Component, Protocol):
-    """Strana → obrázek při daném DPI."""
+    """Page → image at the given DPI."""
 
     def render(self, doc: OpenedDocument, page: int, dpi: float) -> PageImage: ...
 
 
 class TextLayerReader(Component, Protocol):
-    """Strana → řádky a slova textové vrstvy s polohou (prázdné, pokud vrstva není)."""
+    """Page → text layer lines and words with positions (empty if there is no layer)."""
 
     def read(self, doc: OpenedDocument, page: int) -> TextLayer: ...
 
 
 class TextLayerJudge(Component, Protocol):
-    """Textová vrstva strany → verdikt, zda je použitelná."""
+    """Page text layer → verdict on whether it is usable."""
 
     def judge(self, layer: TextLayer, geometry: PageGeometry) -> TextLayerJudgement: ...
 
 
 class PageClassifier(Component, Protocol):
-    """Obrázek strany → kategorie (nepovinné vodítko, ne směrování)."""
+    """Page image → category (optional hint, not routing)."""
 
     def classify(self, image: PageImage) -> PageClass: ...
 
 
 class Router(Component, Protocol):
-    """Rozhodne trasu strany."""
+    """Decides the route of a page."""
 
     def decide(
         self,
@@ -84,43 +84,43 @@ class Router(Component, Protocol):
 
 
 class LayoutDetector(Component, Protocol):
-    """Obrázek strany → bloky v bodech zobrazené strany."""
+    """Page image → blocks in points of the displayed page."""
 
     def detect(self, image: PageImage, geometry: PageGeometry) -> list[LayoutBlock]: ...
 
 
 class LayoutRefiner(Component, Protocol):
-    """Obecná úprava geometrie bloků (překryvy, vnořené duplicity). Nepovinné."""
+    """Generic refinement of block geometry (overlaps, nested duplicates). Optional."""
 
     def refine(self, blocks: list[LayoutBlock], geometry: PageGeometry) -> list[LayoutBlock]: ...
 
 
 class ReadingOrder(Component, Protocol):
-    """Seřadí bloky do pořadí čtení a vyplní `order`. Nepovinné; bez něj platí pořadí z rozvržení."""
+    """Sorts blocks into reading order and fills in `order`. Optional; without it the layout order applies."""
 
     def order(self, blocks: list[LayoutBlock], geometry: PageGeometry) -> list[LayoutBlock]: ...
 
 
 class BlockRecognizer(Component, Protocol):
-    """Výřez bloku → rozpoznaný obsah."""
+    """Block crop → recognized content."""
 
     def recognize(self, crop: PageImage, block: LayoutBlock) -> RecognizedContent: ...
 
 
 class TextAssigner(Component, Protocol):
-    """Slova textové vrstvy + bloky rozvržení → bloky s textem a změřenými řádky."""
+    """Text layer words + layout blocks → blocks with text and measured lines."""
 
     def assign(self, layer: TextLayer, blocks: list[LayoutBlock]) -> list[Block]: ...
 
 
 class LanguageDetector(Component, Protocol):
-    """Text → jazyk (ISO 639-1) a jistota, nebo None."""
+    """Text → language (ISO 639-1) and confidence, or None."""
 
     def detect(self, text: str) -> tuple[str, float] | None: ...
 
 
 class Assembler(Component, Protocol):
-    """Výsledek dokumentu → výstup `atr/docproc-json` (slovník připravený k serializaci)."""
+    """Document result → `atr/docproc-json` output (a dict ready for serialization)."""
 
     def assemble(self, result: DocumentResult) -> dict: ...
 

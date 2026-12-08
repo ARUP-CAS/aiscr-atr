@@ -1,11 +1,11 @@
-# Hlavní služba + kontejnery s modely. Modely na GPU jsou v profilu `gpu`,
-# volitelný druhý model v profilu `alt`:
-#   docker compose up atr-api layout          # služba + rozvržení na CPU
+# Main service + model containers. GPU models are in the `gpu` profile,
+# the optional second model in the `alt` profile:
+#   docker compose up atr-api layout          # service + layout on CPU
 #   docker compose --profile gpu up           # + PaddleOCR-VL (GPU)
 #   docker compose --profile gpu --profile alt up   # + GLM-OCR
 #
-# Bez NVIDIA (AMD/Intel přes Vulkan, llama.cpp) – jen nativní Docker engine, ne Docker Desktop,
-# protože ten GPU do kontejneru nepustí. Modely GGUF stáhne scripts/fetch-gguf.sh:
+# Without NVIDIA (AMD/Intel via Vulkan, llama.cpp) – native Docker Engine only, not Docker Desktop,
+# because Docker Desktop does not pass the GPU into the container. GGUF models are downloaded by scripts/fetch-gguf.sh:
 #   OCR_TEXT_URL=http://ocr-text-vulkan:8000/v1 docker --context default compose --profile vulkan up
 
 x-gpu: &gpu
@@ -22,7 +22,7 @@ services:
     build: .
     depends_on:
       layout: {condition: service_healthy}
-    image: ghcr.io/arup-cas/aiscr-atr:dev
+    image: ghcr.io/arup-cas/aiscr-atr:${ATR_TAG:-dev}
     ports: ["8080:8000"]
     environment:
       ATR_CONFIG: /app/config/pipeline.yaml
@@ -35,12 +35,12 @@ services:
       - ./config:/app/config:ro
 
   layout:
-    # ONNX Runtime na CPU (~0,6 s na stranu, obraz bez PyTorch). Pro GPU varianta
-    # s PyTorch: dockerfile Dockerfile, build arg TORCH_INDEX a blok `deploy` jako u ocr-text.
+    # ONNX Runtime on CPU (~0.6 s per page, image without PyTorch). For the GPU variant
+    # with PyTorch: dockerfile Dockerfile, build arg TORCH_INDEX and a `deploy` block as in ocr-text.
     build:
       context: models/layout-ppdoclayoutv3
       dockerfile: Dockerfile.onnx
-    image: ghcr.io/arup-cas/aiscr-atr-layout-ppdoclayoutv3:dev-onnx
+    image: ghcr.io/arup-cas/aiscr-atr-layout-ppdoclayoutv3:${ATR_TAG:-dev}-onnx
     environment:
       THRESHOLD: "0.3"
       DEDUPE_IOU: "0.9"
@@ -67,8 +67,8 @@ services:
     volumes: [hf-cache:/root/.cache/huggingface]
     <<: *gpu
 
-  # -c je kontext pro všechny souběžné požadavky dohromady: 4 × 12288 tokenů, aby se vešel
-  # obrázek bloku a výstup až 8192 tokenů (max_tokens 4096 a jeden opakovaný pokus s 8192).
+  # -c is the context for all concurrent requests combined: 4 × 12288 tokens, so that the
+  # block image and an output of up to 8192 tokens fit (max_tokens 4096 and one retry with 8192).
   ocr-text-vulkan:
     profiles: [vulkan]
     image: ghcr.io/ggml-org/llama.cpp@sha256:5c73025f2072135ad37e306db9a57c685d8a349cfa5cb82b5c0f385b97567c94  # server-vulkan

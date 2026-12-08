@@ -1,20 +1,20 @@
-"""Dotrénování PP-DocLayoutV3 v PyTorch (transformers) s rozšířeným slovníkem tříd.
+"""Fine-tune PP-DocLayoutV3 in PyTorch (transformers) with an extended label set.
 
-PaddleX (oficiální cesta) neběží na AMD (ROCm) ani na ARM (DGX Spark). Tento skript
-trénuje přímo implementaci z transformers, takže běží všude, kde běží PyTorch:
-NVIDIA (CUDA, i aarch64), AMD (ROCm, např. RX 7900 XTX) i CPU (jen na zkoušku).
+PaddleX (the official route) does not run on AMD (ROCm) or ARM (DGX Spark). This script
+trains the transformers implementation directly, so it runs wherever PyTorch runs:
+NVIDIA (CUDA, including aarch64), AMD (ROCm, e.g. RX 7900 XTX) and CPU (smoke tests only).
 
-Co se trénuje:
-  * detekce bloků (třídy a polohy) se ztrátou RT-DETR z transformers (Hungarian
-    matching, VFL, L1, GIoU, pomocné ztráty dekodéru a denoising), stejná rodina
-    modelů jako PP-DocLayoutV3;
-  * hlava tříd se rozšíří z 25 na počet tříd datové sady (26 s `handwriting`);
-    původních 25 tříd převezme váhy, nová třída startuje z vah třídy `text`.
-Co se netrénuje (zmrazeno): hlava pořadí čtení a hlava masek (data je nemají).
+What is trained:
+  * block detection (labels and boxes) with the RT-DETR loss from transformers (Hungarian
+    matching, VFL, L1, GIoU, auxiliary decoder losses and denoising), the same model
+    family as PP-DocLayoutV3;
+  * the class head is extended from 25 to the number of dataset classes (26 with `handwriting`);
+    the original 25 classes keep their weights, the new class starts from the `text` weights.
+What is not trained (frozen): the reading-order head and the mask head (the data has neither).
 
-Vstup: datová sada COCO z build_dataset.py, nebo výstup to_paddlex.py (s pseudo-popisky).
-Výstup: složka ve formátu transformers (save_pretrained), použitelná ve službě
-models/layout-ppdoclayoutv3 přes MODEL_ID=<cesta>.
+Input: COCO dataset from build_dataset.py, or the output of to_paddlex.py (with pseudo-labels).
+Output: a directory in transformers format (save_pretrained), usable by the
+models/layout-ppdoclayoutv3 service via MODEL_ID=<path>.
 
   python training/layout/train_torch.py --data DATASET --out runs/hw-v1 --epochs 30 --batch-size 8
 """
@@ -36,9 +36,9 @@ from transformers.loss.loss_rt_detr import RTDetrForObjectDetectionLoss
 
 BASE = "PaddlePaddle/PP-DocLayoutV3_safetensors"
 BASE_REVISION = "e4f489dc536556fc1be02b973ba06756e0d4a2ac"
-SIZE = 800  # vstup modelu (preprocessor_config: 800 × 800, bez zachování poměru)
+SIZE = 800  # model input (preprocessor_config: 800 × 800, aspect ratio not preserved)
 
-# Výchozí parametry ztráty RT-DETR (konfigurace PP-DocLayoutV3 je neobsahuje).
+# Default RT-DETR loss parameters (the PP-DocLayoutV3 config does not include them).
 LOSS_CONFIG = {
     "auxiliary_loss": True, "use_focal_loss": True,
     "matcher_class_cost": 2.0, "matcher_bbox_cost": 5.0, "matcher_giou_cost": 2.0,
@@ -52,7 +52,7 @@ def _annotation_file(root: Path, split: str) -> Path:
     for name in (f"instance_{split}.json", f"instances_{split}.json"):
         if (root / "annotations" / name).is_file():
             return root / "annotations" / name
-    raise FileNotFoundError(f"chybí anotace pro {split} v {root}/annotations")
+    raise FileNotFoundError(f"missing annotations for {split} in {root}/annotations")
 
 
 class CocoLayout(Dataset):
@@ -64,8 +64,8 @@ class CocoLayout(Dataset):
         for a in data["annotations"]:
             anns.setdefault(a["image_id"], []).append(a)
         self.items = [(img, anns.get(img["id"], [])) for img in data["images"]][: limit or None]
-        # Třídy s ručními anotacemi (bez pseudo-popisků z původního modelu): podle nich
-        # se hodnotí a vybírá model; pseudo třídy jsou vzácné a jejich AP je šum.
+        # Classes with manual annotations (no pseudo-labels from the original model): used to
+        # evaluate and select the model; pseudo classes are rare and their AP is noise.
         self.annotated = sorted({a["category_id"] for _, items in self.items for a in items
                                  if not a.get("pseudo")})
 
@@ -77,7 +77,7 @@ class CocoLayout(Dataset):
         image = Image.open(self.root / "images" / self.split / img["file_name"]).convert("RGB")
         w, h = image.size
         if self.train and random.random() < 0.5:
-            # lehká augmentace: jas/kontrast, bez geometrie (pořadí a polohy zůstávají)
+            # light augmentation: brightness/contrast, no geometry (order and boxes stay unchanged)
             from PIL import ImageEnhance
 
             image = ImageEnhance.Contrast(image).enhance(random.uniform(0.8, 1.2))
@@ -103,12 +103,12 @@ def collate(batch):
 
 
 def build_model(categories: list[dict], device: torch.device):
-    """Načte PP-DocLayoutV3 a rozšíří hlavu tříd na `categories`."""
+    """Load PP-DocLayoutV3 and extend the class head to `categories`."""
     base = AutoModelForObjectDetection.from_pretrained(BASE, revision=BASE_REVISION)
     old_n = base.config.num_labels
     new_n = len(categories)
     if new_n < old_n:
-        raise ValueError("datová sada má méně tříd než PP-DocLayoutV3; očekává se rozšíření slovníku")
+        raise ValueError("dataset has fewer classes than PP-DocLayoutV3; an extended label set is expected")
     names = [c["name"] for c in categories]
     seed_row = names.index("text") if "text" in names else 0
 
@@ -129,20 +129,20 @@ def build_model(categories: list[dict], device: torch.device):
             if key in old and old[key].shape != new[key].shape:
                 src = old[key]
                 dst = new[key]
-                # řádky (třídy) jsou v první ose: Linear.weight [n, d], Linear.bias [n], Embedding [n(+1), d]
+                # rows (classes) are along the first axis: Linear.weight [n, d], Linear.bias [n], Embedding [n(+1), d]
                 n = min(src.shape[0], dst.shape[0])
                 dst[:n] = src[:n]
                 for extra in range(old_n, new_n):
                     dst[extra] = src[seed_row]
                     if key.endswith("bias"):
-                        dst[extra] -= 1.0  # nová třída začíná opatrněji než text
+                        dst[extra] -= 1.0  # the new class starts more conservatively than text
                 new[key].copy_(dst)
     model.load_state_dict(new)
     resized = [k for k in old if k in new and old[k].shape != new[k].shape]
 
-    # transformers vytváří denoising_class_embed jen s num_labels řádky, ale při tréninku
-    # doplňuje chybějící dotazy indexem num_labels (padding). Pro trénink přidat řádek;
-    # při ukládání se odebere (save_model), aby model šel načíst bez úprav.
+    # transformers creates denoising_class_embed with only num_labels rows, but during training
+    # it pads missing queries with index num_labels. Add a row for training; it is removed
+    # on save (save_model) so the model loads without modifications.
     emb = model.model.denoising_class_embed
     padded = torch.nn.Embedding(new_n + 1, emb.embedding_dim, padding_idx=new_n)
     with torch.no_grad():
@@ -150,7 +150,7 @@ def build_model(categories: list[dict], device: torch.device):
         padded.weight[new_n] = 0
     model.model.denoising_class_embed = padded
 
-    # Zmrazit hlavy, pro které nejsou data (pořadí čtení, masky).
+    # Freeze heads without training data (reading order, masks).
     for name, param in model.named_parameters():
         if any(part in name for part in ("decoder_order_head", "decoder_global_pointer", "mask_")):
             param.requires_grad = False
@@ -158,7 +158,7 @@ def build_model(categories: list[dict], device: torch.device):
 
 
 def save_model(model, path: Path) -> None:
-    """Uloží ve formátu transformers; vrátí denoising_class_embed na num_labels řádků."""
+    """Save in transformers format; trims denoising_class_embed back to num_labels rows."""
     padded = model.model.denoising_class_embed
     n = model.config.num_labels
     plain = torch.nn.Embedding(n, padded.embedding_dim).to(padded.weight.device)
@@ -188,10 +188,10 @@ def loss_step(model, pixels, targets):
 
 @torch.no_grad()
 def evaluate(model, loader, device, num_classes: int, annotated: list[int] | None = None) -> dict:
-    """mAP@0.5:0.95 a AP@0.5 po třídách (torchmetrics).
+    """mAP@0.5:0.95 and per-class AP@0.5 (torchmetrics).
 
-    `map_annotated` a `map50_annotated` jsou průměry přes třídy s ručními anotacemi
-    (`annotated`); podle `map50_annotated` se vybírá nejlepší model.
+    `map_annotated` and `map50_annotated` are averages over classes with manual annotations
+    (`annotated`); the best model is selected by `map50_annotated`.
     """
     from torchmetrics.detection import MeanAveragePrecision
 
@@ -234,29 +234,29 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch-size", type=int, default=8)
-    ap.add_argument("--lr", type=float, default=5e-5, help="hlavy a dekodér")
+    ap.add_argument("--lr", type=float, default=5e-5, help="heads and decoder")
     ap.add_argument("--lr-backbone", type=float, default=5e-6)
     ap.add_argument("--weight-decay", type=float, default=1e-4)
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--limit", type=int, default=0, help="nejvýš tolik stran (zkouška)")
-    ap.add_argument("--max-steps", type=int, default=0, help="ukončit po tolika krocích (zkouška)")
-    ap.add_argument("--eval-every", type=int, default=1, help="vyhodnotit každých N epoch")
+    ap.add_argument("--limit", type=int, default=0, help="at most this many pages (smoke test)")
+    ap.add_argument("--max-steps", type=int, default=0, help="stop after this many steps (smoke test)")
+    ap.add_argument("--eval-every", type=int, default=1, help="evaluate every N epochs")
     ap.add_argument("--amp", choices=["bf16", "fp16", "none"], default="bf16")
     ap.add_argument("--seed", type=int, default=13)
-    ap.add_argument("--eval-only", action="store_true", help="jen vyhodnotit výchozí model (srovnání)")
+    ap.add_argument("--eval-only", action="store_true", help="only evaluate the base model (baseline)")
     args = ap.parse_args()
 
-    # Výchozí sdílení tenzorů mezi procesy přes deskriptory narazí na limit otevřených
-    # souborů (RuntimeError: received 0 items of ancdata); souborový systém ho nemá.
+    # The default inter-process tensor sharing via file descriptors hits the open-files
+    # limit (RuntimeError: received 0 items of ancdata); the file_system strategy does not.
     torch.multiprocessing.set_sharing_strategy("file_system")
     random.seed(args.seed)
     torch.manual_seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")  # ROCm se hlásí jako cuda
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")  # ROCm reports itself as cuda
     train = CocoLayout(args.data, "train", train=True, limit=args.limit)
     val = CocoLayout(args.data, "val", train=False, limit=args.limit)
     model, resized = build_model(train.categories, device)
-    print(f"zařízení {device} ({torch.cuda.get_device_name(0) if device.type == 'cuda' else 'cpu'}), "
-          f"tříd {model.config.num_labels}, rozšířené vrstvy: {resized}", flush=True)
+    print(f"device {device} ({torch.cuda.get_device_name(0) if device.type == 'cuda' else 'cpu'}), "
+          f"classes {model.config.num_labels}, resized layers: {resized}", flush=True)
 
     backbone = [p for n, p in model.named_parameters() if p.requires_grad and "backbone" in n]
     rest = [p for n, p in model.named_parameters() if p.requires_grad and "backbone" not in n]
@@ -308,15 +308,15 @@ def main() -> int:
                 log.flush()
             if args.max_steps and step >= args.max_steps:
                 break
-        print(f"epoch {epoch} hotová za {time.time() - t0:.0f} s", flush=True)
+        print(f"epoch {epoch} done in {time.time() - t0:.0f} s", flush=True)
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1 or args.max_steps:
             metrics = evaluate(model, val_loader, device, model.config.num_labels, val.annotated)
             names = model.config.id2label
             for key in ("per_class", "per_class_ap50"):
                 metrics[key] = {names[k]: v for k, v in metrics[key].items()}
-            print(f"val: AP50 anotovaných tříd {metrics['map50_annotated']}, mAP anotovaných "
+            print(f"val: AP50 annotated classes {metrics['map50_annotated']}, mAP annotated "
                   f"{metrics['map_annotated']}, handwriting AP50 {metrics['per_class_ap50'].get('handwriting')}, "
-                  f"mAP všech {metrics['map']}", flush=True)
+                  f"mAP all {metrics['map']}", flush=True)
             log.write(json.dumps({"epoch": epoch, "val": metrics}) + "\n")
             log.flush()
             score = metrics["map50_annotated"] if metrics["map50_annotated"] is not None else metrics["map"]
@@ -327,7 +327,7 @@ def main() -> int:
         if args.max_steps and step >= args.max_steps:
             break
     save_model(model, args.out / "last")
-    print(f"hotovo, nejlepší AP50 anotovaných tříd {best}", flush=True)
+    print(f"done, best AP50 annotated classes {best}", flush=True)
     return 0
 
 

@@ -1,26 +1,26 @@
-# Rozhraní kontejnerů s modely
+# Model container interface
 
-Každý model běží ve vlastním kontejneru (`models/<jméno>/`). Hlavní služba
-s ním mluví jen přes toto rozhraní, takže model jde vyměnit bez změny potrubí.
+Every model runs in its own container (`models/<name>/`). The main service talks
+to it only through this interface, so a model can be replaced without changing the pipeline.
 
-## Společné minimum
+## Common minimum
 
-| Endpoint | Odpověď |
+| Endpoint | Response |
 |---|---|
-| `GET /health` | `{"status": "ok"}`, až je model načtený |
+| `GET /health` | `{"status": "ok"}` once the model is loaded |
 | `GET /info` | `{"model": "...", "version": "...", "licence": "...", "labels": [...]}` |
-| `POST /predict` | podle typu služby níže |
+| `POST /predict` | depends on the service type, see below |
 
-## Rozvržení (`layout`)
+## Layout (`layout`)
 
-Požadavek:
+Request:
 
 ```json
 {"image_png_base64": "..."}
 ```
 
-Odpověď: bloky v pixelech obrázku, počátek vlevo nahoře. Převod na body dělá
-adaptér `atr/adapters/layout/http.py`.
+Response: blocks in image pixels, origin top left. The conversion to points is done by
+the adapter `atr/adapters/layout/http.py`.
 
 ```json
 {
@@ -30,24 +30,25 @@ adaptér `atr/adapters/layout/http.py`.
 }
 ```
 
-`order` je pořadí čtení, pokud ho model dává (PP-DocLayoutV3 ano), jinak `null`.
-`polygon_px` je obrys bloku, pokud ho služba vrací (varianta s PyTorch ano, ONNX ne); potrubí ho nepoužívá.
-Chyba 4xx znamená, že služba vstup odmítla (potrubí ji hlásí jako trvalé selhání, 422),
-5xx a 429 dočasnou nedostupnost (503).
-Třídy modelu se na typy bloků mapují v `config/pipeline.yaml` (`label_map`).
+`order` is the reading order if the model provides it (PP-DocLayoutV3 does), otherwise `null`.
+`polygon_px` is the block outline if the service returns it (the PyTorch variant does, ONNX does not); the pipeline does not use it.
+A 4xx error means the service rejected the input (the pipeline reports it as a permanent failure, 422),
+5xx and 429 mean temporary unavailability (503).
+Model classes are mapped to block types in `config/pipeline.yaml` (`label_map`).
 
-## Klasifikace stran (plán)
+## Page classification (planned)
 
-Služba ani adaptér zatím neexistují; port `page_classifier` je připravený. Zamýšlené rozhraní:
-požadavek stejný jako u rozvržení, odpověď
+Neither the service nor the adapter exists yet; the `page_classifier` port is ready. Intended interface:
+the request is the same as for layout, the response
 
 ```json
 {"label": "text", "confidence": 0.93, "top": [{"label": "text", "confidence": 0.93}]}
 ```
 
-## Rozpoznání bloků (`ocr-*`)
+## Block recognition (`ocr-*`)
 
-Modely za vLLM nebo SGLang s rozhraním kompatibilním s OpenAI
-(`POST /v1/chat/completions`), stejně mluví i llama.cpp. Vlastní `/predict` nemají; adaptér
-`atr/adapters/recognizer/openai.py` posílá výřez bloku jako obrázek a pokyn
-úlohy (`OCR:`, `Table Recognition:`, …) podle konfigurace.
+Models behind vLLM or SGLang with an OpenAI-compatible interface
+(`POST /v1/chat/completions`); llama.cpp speaks the same. They have no own `/predict`; the adapter
+`atr/adapters/recognizer/openai.py` sends the block crop as an image together with the task
+prompt (`OCR:`, `Table Recognition:`, …) from the configuration. Tables may come back as HTML
+or as OTSL tokens (`<fcel>`, `<nl>`, …); `atr/tables.py` turns both into `cellGrid` and HTML.

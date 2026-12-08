@@ -1,4 +1,4 @@
-"""Adaptéry portů. Složka na port, v ní modul nebo složka na implementaci.
+"""Port adapters. One folder per port, containing one module or folder per implementation.
 
-Každý adaptér se registruje dekorátorem `atr.registry.register(port, jméno)`.
+Each adapter registers itself with the `atr.registry.register(port, name)` decorator.
 """

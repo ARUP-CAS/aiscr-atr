@@ -1,4 +1,4 @@
-"""Regresní testy k nálezům z revize kódu (listopad 2026)."""
+"""Regression tests for findings from the code review (November 2026)."""
 
 from __future__ import annotations
 
@@ -53,12 +53,12 @@ def _client_with(handler) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-# --- 1. text mimo CropBox ---------------------------------------------------
+# --- 1. text outside the CropBox -------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["cropped", "cropped_rotated_90", "rotated_270", "user_unit_2", "born_digital"])
 def test_every_sample_gives_valid_output(tmp_path_factory, name):
-    """Celé potrubí s validací na vzorcích; text za hranicí CropBox nesmí shodit výstup."""
+    """Full pipeline with validation on the samples; text beyond the CropBox must not break the output."""
     pytest.importorskip("reportlab")
     sys.path.insert(0, str(ROOT / "samples"))
     import generate
@@ -86,7 +86,7 @@ def test_every_sample_gives_valid_output(tmp_path_factory, name):
         assert 0 <= x0 <= x1 <= page["width"] + 0.5 and 0 <= y0 <= y1 <= page["height"] + 0.5
 
 
-# --- 2. služba neblokuje, limit velikosti ------------------------------------
+# --- 2. service does not block, size limit -----------------------------------
 
 
 def test_convert_runs_outside_event_loop(monkeypatch):
@@ -104,7 +104,7 @@ def test_convert_runs_outside_event_loop(monkeypatch):
     monkeypatch.setattr(api, "get_pipeline", lambda: Blocking())
     r = TestClient(api.app).post("/convert", files={"file": ("d.json", json.dumps(DOC), "application/json")})
     assert r.status_code == 200
-    assert seen["in_loop"] is False  # potrubí běží ve vlákně, smyčka událostí zůstává volná
+    assert seen["in_loop"] is False  # pipeline runs in a thread, the event loop stays free
 
 
 def test_upload_limit(monkeypatch):
@@ -114,7 +114,7 @@ def test_upload_limit(monkeypatch):
     assert r.json()["reason"] == "payload_too_large"
 
 
-# --- 3. překryv různých typů neukrojí větší blok ------------------------------
+# --- 3. overlap of different types does not cut the larger block -------------
 
 
 def test_deep_overlap_of_different_types_is_left_alone():
@@ -131,7 +131,7 @@ def test_thin_edge_overlap_is_still_split():
     assert out[0].bbox.y1 == out[1].bbox.y0 == 197.5
 
 
-# --- 4. trvalé a dočasné chyby služeb ----------------------------------------
+# --- 4. permanent and transient service errors -------------------------------
 
 
 @pytest.mark.parametrize("status,error", [(413, ProcessingError), (400, ProcessingError),
@@ -176,7 +176,7 @@ def test_large_page_is_rendered_with_lower_dpi():
     assert (2384 / 72 * seen[0]) * (3370 / 72 * seen[0]) <= 10_000_000 * 1.001
 
 
-# --- 5. useknutý výstup modelu ------------------------------------------------
+# --- 5. truncated model output -----------------------------------------------
 
 
 def _recognizer(finish: str) -> OpenAIBlockRecognizer:
@@ -201,7 +201,7 @@ def test_truncated_recognition_is_rejected():
     assert failed.value.reason == "all_engines_failed"
 
 
-# --- 6. pořadí čtení bez komponenty reading_order ------------------------------
+# --- 6. reading order without the reading_order component ---------------------
 
 
 def test_order_is_renumbered_without_reading_order_port():
@@ -213,7 +213,7 @@ def test_order_is_renumbered_without_reading_order_port():
             "router": {"adapter": "rules"},
             "layout": {"adapter": "fake", "params": {"blocks_by_page": {1: [
                 {"type": "text", "bbox": [50, 50, 500, 300], "order": 0},
-                {"type": "text", "bbox": [60, 60, 200, 100], "order": 1},   # vnořený, refiner ho vypustí
+                {"type": "text", "bbox": [60, 60, 200, 100], "order": 1},   # nested, the refiner drops it
                 {"type": "text", "bbox": [50, 400, 500, 600], "order": 2}]}}},
             "layout_refiner": {"adapter": "overlaps"},
             "text_assigner": {"adapter": "overlap"}, "assembler": {"adapter": "docproc"},
@@ -226,7 +226,7 @@ def test_order_is_renumbered_without_reading_order_port():
     assert [b["readingOrder"] for b in out["pages"][0]["blocks"]] == [0, 1]
 
 
-# --- 7. pořadí čtení v datové sadě ---------------------------------------------
+# --- 7. reading order in the dataset -----------------------------------------
 
 
 def test_dataset_reading_order_follows_xycut_without_predictions():
@@ -238,7 +238,7 @@ def test_dataset_reading_order_follows_xycut_without_predictions():
     assert [a["read_order"] for a in anns] == [2, 0, 1]
 
 
-# --- 8. jiná písma než latinka -------------------------------------------------
+# --- 8. non-Latin scripts -----------------------------------------------------
 
 
 def _layer(text: str) -> TextLayer:
@@ -254,13 +254,13 @@ def test_clean_non_latin_text_is_digital(text):
     assert RulesTextLayerJudge().judge(_layer(text), G).verdict is TextLayerVerdict.DIGITAL
 
 
-# --- 9. orientace z EXIF a různé DPI v osách ------------------------------------
+# --- 9. EXIF orientation and different DPI per axis ---------------------------
 
 
 def test_exif_orientation_is_applied():
     img = Image.new("RGB", (400, 200), "white")
     exif = img.getexif()
-    exif[0x0112] = 6  # otočit o 90° po směru hodin
+    exif[0x0112] = 6  # rotate 90° clockwise
     buf = io.BytesIO()
     img.save(buf, format="JPEG", exif=exif, dpi=(200, 200))
     doc_ = PdfiumPageSource().open(DocumentInput(buf.getvalue(), "foto.jpg"))
@@ -287,7 +287,7 @@ def test_non_square_dpi_gives_true_page_size():
         doc_.close()
 
 
-# --- 10. paradata: jedinečná @id -------------------------------------------------
+# --- 10. paradata: unique @id ------------------------------------------------
 
 
 def test_paradata_instrument_ids_are_unique():
@@ -297,7 +297,7 @@ def test_paradata_instrument_ids_are_unique():
     assert sum(i["additionalType"] == "recognizer" for i in para["@graph"][0]["instrument"]) == 2
 
 
-# --- drobnosti ---------------------------------------------------------------------
+# --- minor fixes --------------------------------------------------------------
 
 
 def test_recognizer_is_not_a_port():
@@ -310,12 +310,12 @@ def test_user_unit_reader_survives_unparsable_pdf():
     assert _user_units(b"%PDF-1.7 /UserUnit poskozeno", 3) == [1.0, 1.0, 1.0]
 
 
-# --- ruční písmo se jen označuje ------------------------------------------------
+# --- handwriting is only marked ----------------------------------------------
 
 
 def test_handwriting_is_marked_but_not_recognized():
-    """Blok handwriting zůstane ve výstupu s polohou a typem, bez textu a bez volání OCR,
-    a to i když leží celý uvnitř odstavce."""
+    """A handwriting block stays in the output with position and type, without text and without
+    an OCR call, even when it lies entirely inside a paragraph."""
     spec = {"pages": [{}]}
     raw = {
         "ports": {

@@ -1,11 +1,11 @@
-"""Tok potrubí.
+"""Pipeline flow.
 
-Pro každou stranu: geometrie → textová vrstva → verdikt → (klasifikace) →
-směrování → rozvržení → text do bloků (z textové vrstvy, nebo rozpoznáním
-podle typu bloku) → jazyk. Nakonec skladatel vytvoří výstup.
+For each page: geometry → text layer → verdict → (classification) →
+routing → layout → text into blocks (from the text layer, or by recognition
+according to block type) → language. Finally the assembler produces the output.
 
-Tento modul se při výměně modelu nebo knihovny nemění; mění se adaptér
-a `config/pipeline.yaml`.
+This module does not change when a model or library is replaced; the adapter
+and `config/pipeline.yaml` change instead.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from atr.render_utils import crop, decode
 
 
 class PipelineError(RuntimeError):
-    """Selhání úlohy. Neúplný výsledek se nevydává (kontrakt #17, bod 9)."""
+    """Job failure. An incomplete result is never returned (contract #17, item 9)."""
 
     def __init__(self, reason: str, detail: str, pages: list[int] | None = None) -> None:
         super().__init__(f"{reason}: {detail}")
@@ -50,13 +50,13 @@ class Pipeline:
         self.config = config
         self.c = components
 
-    # --- veřejné API -------------------------------------------------------
+    # --- public API --------------------------------------------------------
 
     def run(self, document: DocumentInput) -> dict:
         return self.run_with_paradata(document)[0]
 
     def run_with_paradata(self, document: DocumentInput) -> tuple[dict, dict]:
-        """Výstup `atr/docproc-json` a k němu paradata (atr.paradata)."""
+        """The `atr/docproc-json` output and its paradata (atr.paradata)."""
         from atr import paradata
 
         result = self.process(document)
@@ -66,7 +66,7 @@ class Pipeline:
 
             problems = validation.errors(output)
             if problems:
-                # Neplatný výstup se nevydává; je to chyba služby, ne vstupu.
+                # Invalid output is never returned; it is a service error, not an input error.
                 raise PipelineError("invalid_output", "; ".join(problems[:5]))
         return output, paradata.build(result, output)
 
@@ -77,7 +77,7 @@ class Pipeline:
             known = {g.number for g in doc.pages}
             unknown = sorted(set(document.forced_pages) - known)
             if unknown:
-                raise PipelineError("invalid_forced_pages", f"strany mimo dokument: {unknown}", unknown)
+                raise PipelineError("invalid_forced_pages", f"pages outside the document: {unknown}", unknown)
 
             pages = [self._page(doc, geometry, document.forced_pages.get(geometry.number))
                      for geometry in doc.pages]
@@ -91,7 +91,7 @@ class Pipeline:
         return DocumentResult(document=document, pages=pages, components=self._components_info(),
                               started_at=started, finished_at=_now(), limits_applied=limits)
 
-    # --- jedna strana ------------------------------------------------------
+    # --- single page -------------------------------------------------------
 
     def _page(self, doc, geometry, forced_reason: str | None) -> PageResult:
         number = geometry.number
@@ -116,12 +116,12 @@ class Pipeline:
         try:
             layout = self._layout(image, geometry)
         except ProcessingError as exc:
-            # Služba rozvržení stranu trvale odmítla; opakování nepomůže.
+            # The layout service permanently rejected the page; retrying will not help.
             raise PipelineError(exc.reason, exc.detail, [number]) from exc
 
         if decision.route is Route.OCR and not layout:
-            # Strana bez textové vrstvy, na které rozvržení nic nenašlo, je prázdná.
-            # Vynucená strana zůstává vynucená i bez bloků.
+            # A page without a text layer on which the layout found nothing is empty.
+            # A forced page stays forced even without blocks.
             page.decision = RouteDecision(number, Route.EMPTY, f"no_layout_blocks; {decision.reason}")
             return page
 
@@ -132,8 +132,8 @@ class Pipeline:
                 block.source_engine = "layout" if block.type in NON_TEXT_TYPES else "text-layer"
             coverage = self._text_coverage(layout, page.blocks)
             if coverage is not None and coverage < self.config.min_text_coverage:
-                # Textová vrstva pokrývá jen část textových bloků (např. vložený sken,
-                # nevykreslitelné písmo): strana jde celá na OCR.
+                # The text layer covers only part of the text blocks (e.g. an embedded scan,
+                # an unrenderable font): the whole page goes to OCR.
                 decision = RouteDecision(number, Route.OCR, f"text_layer_incomplete coverage={coverage:.2f}")
                 page.decision = decision
                 page.blocks = []
@@ -141,7 +141,7 @@ class Pipeline:
         if decision.route is not Route.DIGITAL:
             try:
                 jobs = [(block, i) for i, block in enumerate(layout)]
-                decoded = decode(image)  # stranu dekódovat jednou, ne pro každý blok
+                decoded = decode(image)  # decode the page once, not for every block
 
                 def run(job: tuple[LayoutBlock, int]) -> Block:
                     return self._recognize(image, job[0], job[1], decision.route, layout, decoded)
@@ -152,16 +152,16 @@ class Pipeline:
                 else:
                     page.blocks = [run(job) for job in jobs]
             except DependencyError:
-                raise  # nedostupná služba: úlohu jde zopakovat, není to selhání rozpoznání
+                raise  # unavailable service: the job can be retried, this is not a recognition failure
             except Exception as exc:
-                # Každé jiné selhání rozpoznání je selhání úlohy (kontrakt #17, bod 9).
+                # Any other recognition failure is a job failure (contract #17, item 9).
                 raise PipelineError("all_engines_failed", f"{type(exc).__name__}: {exc}", [number]) from exc
 
         self._languages(page)
         return page
 
     def _render(self, doc, geometry) -> PageImage:
-        """Vykreslí stranu; u velkých formátů sníží DPI, aby nepřekročila `max_page_pixels`."""
+        """Renders the page; for large formats lowers the DPI so it does not exceed `max_page_pixels`."""
         dpi = self.config.render_dpi
         pixels = (geometry.width / 72.0 * dpi) * (geometry.height / 72.0 * dpi)
         if pixels > self.config.max_page_pixels:
@@ -169,18 +169,18 @@ class Pipeline:
         return self.c["renderer"].render(doc, geometry.number, dpi)
 
     def _text_coverage(self, layout: list[LayoutBlock], blocks: list[Block]) -> float | None:
-        """Podíl plochy čitelných bloků rozvržení, do kterých textová vrstva dala text."""
+        """Share of the area of readable layout blocks that received text from the text layer."""
         total = covered = 0.0
-        for block, assigned in zip(layout, blocks):  # assign vrací bloky ve stejném pořadí
+        for block, assigned in zip(layout, blocks):  # assign returns blocks in the same order
             if block.type not in self.config.recognize:
-                continue  # obrázky apod. text z vrstvy mít nemusí
+                continue  # pictures etc. need not have text from the layer
             total += block.bbox.area
             if assigned.text.strip():
                 covered += block.bbox.area
         return covered / total if total > 0 else None
 
     def _layout(self, image: PageImage, geometry) -> list[LayoutBlock]:
-        """Rozvržení → (úprava geometrie) → pořadí čtení."""
+        """Layout → (geometry refinement) → reading order."""
         blocks = self.c["layout"].detect(image, geometry)
         refiner = self.c.get("layout_refiner")
         if refiner is not None:
@@ -188,8 +188,8 @@ class Pipeline:
         reading = self.c.get("reading_order")
         if reading is not None:
             return reading.order(blocks, geometry)
-        # Bez komponenty pořadí čtení: pořadí z rozvržení, přečíslované na 0..n-1
-        # (úprava geometrie nebo práh jistoty mohly bloky vypustit).
+        # Without a reading order component: the layout order, renumbered to 0..n-1
+        # (geometry refinement or the confidence threshold may have dropped blocks).
         return [replace(b, order=i) for i, b in enumerate(sorted(blocks, key=_reading_key))]
 
     def _recognize(self, image: PageImage, block: LayoutBlock, order: int, route: Route,
@@ -198,7 +198,7 @@ class Pipeline:
                     order=block.order if block.order is not None else order)
         name = self.config.recognize.get(block.type)
         if name is None:
-            # Typ bez rozpoznávače (obrázek, ruční písmo): ve výstupu jen polohou a typem.
+            # Type without a recognizer (picture, handwriting): only position and type in the output.
             out.text_source = route
             out.source_engine = "layout"
             return out
@@ -241,7 +241,7 @@ def _reading_key(block: LayoutBlock) -> tuple:
 
 
 def _derived_lines(text: str, bbox: BBox) -> list[BlockLine]:
-    """Řádky z `\\n` v rozpoznaném textu; poloha je odhad (rovnoměrné rozdělení výšky bloku)."""
+    """Lines from `\\n` in the recognized text; the position is an estimate (block height split evenly)."""
     rows = [r for r in text.split("\n") if r.strip()]
     if not rows:
         return []

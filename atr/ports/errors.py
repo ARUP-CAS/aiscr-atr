@@ -1,10 +1,10 @@
-"""Chyby, které adaptéry hlásí potrubí a API."""
+"""Errors that adapters report to the pipeline and the API."""
 
 from __future__ import annotations
 
 
 class InputError(ValueError):
-    """Vstup nejde zpracovat (neznámý formát, poškozený nebo zašifrovaný soubor)."""
+    """The input cannot be processed (unknown format, corrupted or encrypted file)."""
 
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(f"{reason}: {detail}")
@@ -13,7 +13,7 @@ class InputError(ValueError):
 
 
 class DependencyError(RuntimeError):
-    """Služba modelu (rozvržení, rozpoznávání) není dostupná. Úlohu jde zopakovat."""
+    """A model service (layout, recognition) is unavailable. The job can be retried."""
 
     def __init__(self, service: str, detail: str) -> None:
         super().__init__(f"{service}: {detail}")
@@ -22,7 +22,7 @@ class DependencyError(RuntimeError):
 
 
 class ProcessingError(RuntimeError):
-    """Trvalé selhání zpracování (model vstup odmítl, výstup je neúplný). Opakování nepomůže."""
+    """Permanent processing failure (the model rejected the input, the output is incomplete). Retrying will not help."""
 
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(f"{reason}: {detail}")
@@ -31,13 +31,13 @@ class ProcessingError(RuntimeError):
 
 
 def classify_http_error(service: str, url: str, exc: Exception) -> Exception:
-    """httpx chyba → DependencyError (dočasná: spojení, timeout, 5xx, 429) nebo
-    ProcessingError (trvalá: ostatní 4xx, služba vstup odmítla)."""
+    """httpx error → DependencyError (transient: connection, timeout, 5xx, 429) or
+    ProcessingError (permanent: other 4xx, the service rejected the input)."""
     import httpx
 
     if isinstance(exc, httpx.HTTPStatusError):
         code = exc.response.status_code
         if code < 500 and code not in (408, 429):
             body = exc.response.text[:300]
-            return ProcessingError(f"{service}_rejected", f"HTTP {code} z {url}: {body}")
+            return ProcessingError(f"{service}_rejected", f"HTTP {code} from {url}: {body}")
     return DependencyError(service, f"{url}: {exc}")

@@ -1,4 +1,4 @@
-# PP-DocLayoutV3 přes transformers. Výchozí sestavení je pro CPU; pro GPU:
+# PP-DocLayoutV3 via transformers. The default build is for CPU; for GPU:
 #   docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu128 .
 FROM python:3.12-slim
 
@@ -15,7 +15,7 @@ RUN pip install --index-url ${TORCH_INDEX} torch==2.9.1 torchvision==0.24.1
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install -r /tmp/requirements.txt
 
-# Váhy jsou součástí obrazu (připnutá revize), za běhu se nic nestahuje.
+# Weights are baked into the image (pinned revision); nothing is downloaded at runtime.
 RUN python -c "from huggingface_hub import snapshot_download; \
 snapshot_download('${MODEL_ID}', revision='${MODEL_REVISION}')"
 ENV HF_HUB_OFFLINE=1

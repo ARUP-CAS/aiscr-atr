@@ -1,6 +1,6 @@
-"""Adaptéry `pdfium` pro porty page_source, renderer a text_layer.
+"""`pdfium` adapters for the page_source, renderer and text_layer ports.
 
-Sdílejí jeden otevřený dokument (`document.py`), proto jsou v jedné složce.
+They share one open document (`document.py`), hence they live in one folder.
 """
 
 from __future__ import annotations
@@ -24,9 +24,9 @@ class PdfiumPageSource:
     def __init__(self, default_image_dpi: float = 300.0, max_image_pixels: int = 600_000_000) -> None:
         self.default_image_dpi = default_image_dpi
         self.max_image_pixels = max_image_pixels
-        # Pillow odmítá obrázky nad dvojnásobek tohoto limitu (ochrana před dekompresní
-        # bombou). Výchozí limit Pillow (89 MP) je pro velkoformátové skeny málo:
-        # A1 při 600 DPI má 279 MP. Nastavení platí pro celý proces.
+        # Pillow rejects images above twice this limit (decompression bomb protection).
+        # Pillow's default limit (89 MP) is too low for large-format scans:
+        # A1 at 600 DPI has 279 MP. The setting applies to the whole process.
         Image.MAX_IMAGE_PIXELS = max_image_pixels // 2
 
     def open(self, document: DocumentInput) -> PdfDocument | ImageDocument:
@@ -62,8 +62,8 @@ class PdfiumRenderer:
 
 
 def _render_image(doc: ImageDocument, page: int, dpi: float) -> Image.Image:
-    img, dpi_x, dpi_y = doc.frame(page)  # už v RGB nebo L, s orientací z EXIF
-    sx, sy = dpi / dpi_x, dpi / dpi_y  # různé DPI v osách se tím srovná na čtvercové pixely
+    img, dpi_x, dpi_y = doc.frame(page)  # already RGB or L, with EXIF orientation applied
+    sx, sy = dpi / dpi_x, dpi / dpi_y  # this evens out different per-axis DPI into square pixels
     if abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3:
         size = (max(1, round(img.width * sx)), max(1, round(img.height * sy)))
         img = img.resize(size, Image.Resampling.LANCZOS)
@@ -72,11 +72,11 @@ def _render_image(doc: ImageDocument, page: int, dpi: float) -> Image.Image:
 
 @register("text_layer", "pdfium")
 class PdfiumTextLayerReader:
-    """Znaky textové vrstvy → slova a řádky s polohou na zobrazené straně.
+    """Text layer characters → words and lines with positions on the displayed page.
 
-    Řádky odděluje PDFium (generované konce řádků), slova mezery. Poloha slova
-    je sjednocení volných rámečků znaků (loose char box: výška písma, ne glyfu),
-    takže sousední řádky mají souvislou výšku.
+    Lines are separated by PDFium (generated line breaks), words by spaces. A word's
+    position is the union of loose character boxes (font height, not glyph height),
+    so adjacent lines have continuous height.
     """
 
     def read(self, doc: PdfDocument | ImageDocument, page: int) -> TextLayer:
@@ -97,7 +97,7 @@ class PdfiumTextLayerReader:
         unmapped = 0
         invisible = 0
         page_w, page_h = p.width_raw * p.user_unit, p.height_raw * p.user_unit
-        render_mode: dict[int, int] = {}  # adresa textového objektu → režim vykreslení
+        render_mode: dict[int, int] = {}  # text object address → render mode
 
         def flush_word() -> None:
             if chars:
@@ -138,8 +138,8 @@ class PdfiumTextLayerReader:
             left, bottom, right, top = textpage.get_charbox(i, loose=True)
             corners = [p.to_display(left, bottom), p.to_display(right, top)]
             xs, ys = [c[0] for c in corners], [c[1] for c in corners]
-            # Text mimo zobrazenou stranu (za hranicí CropBox) do výstupu nepatří;
-            # znak přesahující okraj se ořízne na stranu.
+            # Text outside the displayed page (beyond the CropBox) does not belong in the output;
+            # a character crossing the edge is clipped to the page.
             x0, x1 = max(0.0, min(xs)), min(page_w, max(xs))
             y0, y1 = max(0.0, min(ys)), min(page_h, max(ys))
             if x1 <= x0 or y1 <= y0:
@@ -154,10 +154,10 @@ class PdfiumTextLayerReader:
 
 
 def _image_coverage(p) -> float:
-    """Podíl plochy strany pokrytý rastrovými obrázky (součet, nejvýš 1).
+    """Share of the page area covered by raster images (sum, at most 1).
 
-    Počítají se i obrázky zabalené ve Form XObject (běžné u skenů z některých
-    skenerů a po úpravách PDF): za takový objekt se bere celý jeho obrys na straně.
+    Images wrapped in a Form XObject are counted too (common in scans from some
+    scanners and after PDF edits): for such an object its whole outline on the page is used.
     """
     page = p.handle
     left, bottom, right, top = page.get_cropbox()
@@ -179,7 +179,7 @@ def _image_coverage(p) -> float:
 
 
 def _has_image(obj, depth: int = 0) -> bool:
-    """Objekt je obrázek, nebo Form XObject, který (i vnořeně) obrázek obsahuje."""
+    """The object is an image, or a Form XObject that contains an image (possibly nested)."""
     kind = pdfium_c.FPDFPageObj_GetType(obj)
     if kind == pdfium_c.FPDF_PAGEOBJ_IMAGE:
         return True

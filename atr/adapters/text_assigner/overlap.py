@@ -1,4 +1,4 @@
-"""Přiřazení slov textové vrstvy do bloků rozvržení podle překryvu."""
+"""Assigns text layer words to layout blocks by overlap."""
 
 from __future__ import annotations
 
@@ -18,15 +18,15 @@ from atr.ports.types import (
 )
 from atr.registry import register
 
-# Typy, do kterých se text z textové vrstvy nepřiřazuje (ve výstupu jen polohou).
+# Types that receive no text from the text layer (in the output they carry only their position).
 _NO_TEXT = NON_TEXT_TYPES
 
 
 @register("text_assigner", "overlap")
 class OverlapTextAssigner:
-    """Slovo patří bloku, se kterým má největší překryv, pokud ten pokrývá aspoň
-    `min_overlap` plochy slova. Slova mimo bloky skončí v doplňkových textových
-    blocích po řádcích, aby se žádný text neztratil.
+    """A word belongs to the block it overlaps most, provided the overlap covers at least
+    `min_overlap` of the word's area. Words outside blocks end up in supplementary
+    per-line text blocks so that no text is lost.
     """
 
     def __init__(self, min_overlap: float = 0.5) -> None:

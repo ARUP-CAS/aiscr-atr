@@ -1,13 +1,13 @@
-"""Vyhodnocení pořadí čtení proti pořadí oblastí v exportu eScriptorium.
+"""Evaluate reading order against the region order in an eScriptorium export.
 
-Pro každou stranu: bloky ze služby rozvržení → úprava překryvů → každý
-adaptér pořadí čtení. Anotované oblasti se spárují s bloky (blok, který oblast
-nejlépe pokrývá) a pro spárované dvojice se spočítá Kendallovo tau mezi
-anotovaným a předpovězeným pořadím (1 = stejné, 0 = náhodné, −1 = obrácené).
-Pro srovnání je uvedena i naivní varianta „shora dolů, zleva doprava“.
+For each page: blocks from the layout service → overlap refinement → each
+reading-order adapter. Annotated regions are paired with blocks (the block that
+best covers the region) and for the paired items Kendall's tau is computed between
+the annotated and the predicted order (1 = same, 0 = random, −1 = reversed).
+A naive "top to bottom, left to right" variant is included for comparison.
 
-Pozor: pořadí oblastí v eScriptoriu je spolehlivé jen tam, kde ho anotátoři
-opravdu řadili; výsledek je proto orientační.
+Note: region order in eScriptorium is reliable only where annotators actually
+ordered the regions; the result is therefore indicative.
 
   python scripts/eval_reading_order.py EXPORT_DIR [...] --layout-url http://127.0.0.1:18002
 """
@@ -58,14 +58,14 @@ def main() -> int:
     args = ap.parse_args()
 
     registry.load_builtin_adapters()
-    # Mapa tříd modelu na typy bloků je jen v konfiguraci potrubí, ať se nerozchází.
+    # The model-class to block-type map lives only in the pipeline config so the two cannot diverge.
     raw = yaml.safe_load(config._expand((ROOT / "config" / "pipeline.yaml").read_text(encoding="utf-8")))
     labels = raw["ports"]["layout"]["params"]["label_map"]
     refiner = registry.create("layout_refiner", "overlaps")
     orders = {"model": registry.create("reading_order", "model"),
               "xycut": registry.create("reading_order", "xycut")}
     client = httpx.Client(timeout=120)
-    scores: dict[str, list[float]] = {name: [] for name in [*orders, "shora-dolů"]}
+    scores: dict[str, list[float]] = {name: [] for name in [*orders, "top-down"]}
     gt_vs_topdown: list[float] = []
 
     for export in args.exports:
@@ -81,7 +81,7 @@ def main() -> int:
             resp = client.post(f"{args.layout_url}/predict",
                                json={"image_png_base64": base64.b64encode(buf.getvalue()).decode()})
             resp.raise_for_status()
-            geometry = PageGeometry(1, img.width, img.height, 0)  # px stačí, poměry se nemění
+            geometry = PageGeometry(1, img.width, img.height, 0)  # pixels suffice, ratios do not change
             blocks = [LayoutBlock(BlockType(labels.get(b["label"], "other")), BBox(*b["bbox_px"]),
                                   b["confidence"], b["order"]) for b in resp.json()["blocks"]]
             blocks = refiner.refine(blocks, geometry)
@@ -94,7 +94,7 @@ def main() -> int:
                 gt_vs_topdown.append(tau)
 
             variants = {name: o.order(blocks, geometry) for name, o in orders.items()}
-            variants["shora-dolů"] = sorted(blocks, key=lambda b: (b.bbox.y0, b.bbox.x0))
+            variants["top-down"] = sorted(blocks, key=lambda b: (b.bbox.y0, b.bbox.x0))
             for name, ordered in variants.items():
                 seq, used = [], set()
                 for block in ordered:
@@ -106,10 +106,10 @@ def main() -> int:
                 if tau is not None:
                     scores[name].append(tau)
 
-    print(f"Stran s aspoň 3 spárovanými oblastmi: {len(scores['model'])}")
-    print(f"Anotované pořadí vs. shora-dolů (jak moc anotace kopíruje polohu): "
+    print(f"Pages with at least 3 paired regions: {len(scores['model'])}")
+    print(f"Annotated order vs. top-down (how closely annotation follows position): "
           f"{statistics.mean(gt_vs_topdown):.3f}")
-    print(f"\n{'pořadí čtení':14s} {'průměr τ':>9s} {'medián τ':>9s} {'stran τ<0,9':>12s}")
+    print(f"\n{'reading order':14s} {'mean τ':>9s} {'median τ':>9s} {'pages τ<0.9':>12s}")
     for name, values in scores.items():
         print(f"{name:14s} {statistics.mean(values):9.3f} {statistics.median(values):9.3f} "
               f"{sum(v < 0.9 for v in values):12d}")

@@ -1,152 +1,178 @@
-# Otevřená služba ATR: architektura a stav
+# Open ATR service: architecture and status
 
-Stav k 17. 11. 2026. Zadání: [aiscr-atr#2](https://github.com/ARUP-CAS/aiscr-atr/issues/2),
-kontrakt výstupu: [aiscr-docs-pipeline#17](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/17).
+Status as of 8 December 2026. Assignment: [aiscr-atr#2](https://github.com/ARUP-CAS/aiscr-atr/issues/2),
+output contract: [aiscr-docs-pipeline#17](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/17).
 
-## 1. Cíl a zásady
+## 1. Goals and principles
 
-- **Jeden vstup, jeden výstup.** Jakýkoli dokument (born-digital PDF, sken, smíšené PDF, obrázek) projde stejným rozhraním a vrátí `atr/docproc-json`.
-- **Vyměnitelné komponenty.** Každá část má pevné rozhraní (port) a aspoň jednu implementaci (adaptér). Výměna implementace je změna konfigurace, ne kódu potrubí.
-- **Každá část samostatně.** Komponenta má vlastní testy; potrubí je spojuje až nakonec.
-- **Jen otevřené nástroje.** Kód i váhy s licencí MIT, Apache-2.0 nebo BSD. Nic se nepřebírá z proprietárních řešení.
-- **Žádná pravidla na míru dokumentům.** Co model neumí, řeší lepší model, ne ruční detekce.
+- **One input, one output.** Any document (born-digital PDF, scan, mixed PDF, image) goes through the same interface and returns `atr/docproc-json`.
+- **Replaceable components.** Every part has a fixed interface (port) and at least one implementation (adapter). Replacing an implementation is a configuration change, not a change of the pipeline code.
+- **Every part on its own.** A component has its own tests; the pipeline only joins them.
+- **Open tools only.** Code and weights under MIT, Apache-2.0 or BSD. Nothing is taken from proprietary solutions.
+- **No document-specific rules.** What a model cannot do is solved by a better model, not by hand-written detection.
 
-## 2. Potrubí
+## 2. Pipeline
 
 ```mermaid
 flowchart TD
-    A[Vstup: dokument + vynucené strany] --> B[Strany: rozměry, CropBox, otočení]
-    B --> C[Čtečka textové vrstvy]
-    C --> D[Verdikt textové vrstvy]
-    D --> G{Směrování strany}
+    A[Input: document + forced pages] --> B[Pages: size, CropBox, rotation]
+    B --> C[Text layer reader]
+    C --> D[Text layer verdict]
+    D --> G{Page routing}
     G -->|empty| M
-    G -->|digital / ocr / forced| E[Vykreslení strany]
-    E --> H[Rozvržení → úprava překryvů → pořadí čtení]
-    H -->|digital| I[Text z textové vrstvy do bloků]
-    I -->|vrstva pokrývá málo bloků| J
-    H -->|ocr / forced| J[Rozpoznání bloků podle typu]
-    I --> K[Jazyk bloků a dokumentu]
+    G -->|digital / ocr / forced| E[Page rendering]
+    E --> H[Layout → overlap refinement → reading order]
+    H -->|digital| I[Text from the text layer into blocks]
+    I -->|layer covers too few blocks| J
+    H -->|ocr / forced| J[Block recognition by type]
+    I --> K[Block and document language]
     J --> K
-    K --> M[Skladatel: docproc JSON, routing každé strany]
-    M --> N[Validace schématem, paradata]
+    K --> M[Assembler: docproc JSON, routing of every page]
+    M --> N[Schema validation, paradata]
 ```
 
-Rozvržení běží stejným modelem na textových i skenovaných stranách. Liší se jen zdroj textu
-v bloku: textová vrstva, nebo rozpoznání.
+Layout runs with the same model on text and scanned pages. Only the source of the block text
+differs: the text layer, or recognition.
 
-## 3. Porty a adaptéry
+## 3. Ports and adapters
 
-Potrubí (`atr/pipeline`) zná jen porty (`atr/ports`). Adaptér se hlásí jménem do registru
-a vybírá se v `config/pipeline.yaml`.
+The pipeline (`atr/pipeline`) knows only the ports (`atr/ports`). An adapter registers under
+a name and is selected in `config/pipeline.yaml`.
 
-| Port | Dotaz → odpověď | Adaptéry | Kde běží |
+| Port | Request → response | Adapters | Runs in |
 |---|---|---|---|
-| `page_source` | soubor → strany s rozměry (CropBox, `/Rotate`, `UserUnit`; obrázky s EXIF orientací a DPI) | `pdfium` | v procesu |
-| `renderer` | strana, DPI → obrázek | `pdfium` | v procesu |
-| `text_layer` | strana → slova a řádky s polohou, neviditelný text, pokrytí obrázky | `pdfium` | v procesu |
-| `text_layer_judge` | textová vrstva → `digital`, `garbled`, `ocr`, `none` | `rules` | v procesu |
-| `router` | verdikt, vynucené strany → trasa `digital`, `ocr`, `forced`, `empty` s důvodem | `rules` | v procesu |
-| `layout` | obrázek strany → bloky (typ, poloha, jistota, pořadí) | `http` | kontejner s modelem |
-| `layout_refiner` (nepovinný) | bloky → bloky bez vnořených duplikátů a překryvů | `overlaps` | v procesu |
-| `reading_order` (nepovinný) | bloky → pořadí čtení | `model`, `xycut` | v procesu |
-| `text_assigner` | slova textové vrstvy + bloky → text bloku a změřené řádky | `overlap` | v procesu |
-| rozpoznávače (`recognizers`) | výřez bloku → text, tabulka, vzorec | `openai` (vLLM, llama.cpp) | kontejner s modelem |
-| `language` (nepovinný) | text → jazyk | `lingua` | v procesu |
-| `page_classifier` (nepovinný) | obrázek strany → kategorie | zatím žádný | – |
-| `assembler` | strany, bloky, trasy → `atr/docproc-json` | `docproc` | v procesu |
+| `page_source` | file → pages with size (CropBox, `/Rotate`, `UserUnit`; images with EXIF orientation and DPI) | `pdfium` | process |
+| `renderer` | page, DPI → image | `pdfium` | process |
+| `text_layer` | page → words and lines with position, invisible text, image coverage | `pdfium` | process |
+| `text_layer_judge` | text layer → `digital`, `garbled`, `ocr`, `none`, `blank` | `rules` | process |
+| `router` | verdict, forced pages → route `digital`, `ocr`, `forced`, `empty` with a reason | `rules` | process |
+| `layout` | page image → blocks (type, position, confidence, order) | `http` | model container |
+| `layout_refiner` (optional) | blocks → blocks without nested duplicates and overlaps | `overlaps` | process |
+| `reading_order` (optional) | blocks → reading order | `model`, `xycut` | process |
+| `text_assigner` | text-layer words + blocks → block text and measured lines | `overlap` | process |
+| recognizers (`recognizers`) | block crop → text, table (HTML/OTSL), formula (LaTeX) | `openai` (vLLM, llama.cpp) | model container |
+| `language` (optional) | text → language | `lingua` | process |
+| `page_classifier` (optional) | page image → category | none yet | – |
+| `assembler` | pages, blocks, routes → `atr/docproc-json` | `docproc` | process |
 
-Pro testy a vývoj bez PDF a GPU má každý port adaptér `fake`.
+Every port has a `fake` adapter for tests and development without PDFs or a GPU.
 
-Rozpoznávač se volí podle typu bloku (tabulka `recognize` v konfiguraci). Typ bez rozpoznávače
-je ve výstupu jen typem a polohou: obrázky (`figure`) a ruční písmo (`handwriting`), které
-zatím žádný model nečte spolehlivě.
+The recognizer is chosen by block type (the `recognize` table in the configuration). A type
+without a recognizer appears in the output only with its type and position: figures (`figure`)
+and handwriting (`handwriting`), which no model reads reliably yet.
 
-Rozhraní kontejnerů s modely: [`model-services.md`](model-services.md). Rozhraní služby:
+Model container interface: [`model-services.md`](model-services.md). Service interface:
 [`openapi.json`](openapi.json).
 
-## 4. Rozložení repozitáře
+## 4. Output contract `atr/docproc-json` 1.1
+
+A profile of the docproc document schema v1 (`document.actual`, 10 Nov 2026), which ÚFAL's
+ocr-postprocess reads. Same field names and block vocabulary; additions only where #17 asks
+for them. Schema: [`atr/schema/docproc.schema.json`](../atr/schema/docproc.schema.json).
+
+| Area | What ATR emits |
+|---|---|
+| document | `version` (`1.1`), `pageCount`, `documentLanguage`, `metadata.routing.pages[]` with every page of the original (empty pages with route `empty`, forced pages with `forced_reason`, `text_layer` and `text_layer_verdict`) |
+| page | `pageNumber`, `width`, `height` (points on the displayed page), `coordinateUnit` `pt`, `rotation`, `renderDpi`, `pixelRatio` (image input), `language` |
+| block | `id` (`p{page}-b{n}`), `type`, `bbox`, `readingOrder`, `confidence`, `sourceEngine`, `content`, `language`, `lines[]` with `bbox_precision` (`measured` from the text layer, `derived` from recognition) |
+| tables | `content` as HTML and `cellGrid` (from the recognizer's HTML or OTSL; on born-digital pages only text, no `cellGrid`) |
+| relations | caption ↔ figure/table: `parentBlockId` + `readingOrderRole: caption` on the caption, `captionBlockId` on the target; footnotes `readingOrderRole: footnote` |
+| headings, formulas | `level` 1 with `level_source: default` (the layout model does not give depth); `format: latex` |
+| not emitted | `continuedFrom`/`continuedTo` (the layout model does not mark continuation across pages), `parent`/`children`, `metadata.readingOrderExtensions`, `crossPageClusters`, `flags`, `imageRef`/`imageData`, run data (`pipeline`, `processedAt`, `sourceFile`, `sourceHash`, `warnings`: paradata only) |
+
+Block types: `text`, `title`, `heading`, `list_item`, `table`, `figure`, `caption`, `formula`,
+`header`, `footer`, `footnote`, `handwriting` (only with ArchaeoDocLayout), `other`.
+
+## 5. Repository layout
 
 ```
 aiscr-atr/
-├── docker-compose.yml          # atr-api + layout; OCR v profilech gpu, alt, vulkan, vulkan-alt
-├── config/pipeline.yaml        # adaptér na každém portu, typ bloku → rozpoznávač
-├── atr/                        # služba (CPU)
+├── docker-compose.yml          # atr-api + layout; OCR in profiles gpu, alt, vulkan, vulkan-alt
+├── config/pipeline.yaml        # adapter on every port, block type → recognizer
+├── uv.lock                     # exact dependency versions for CI and the image
+├── atr/                        # service (CPU)
 │   ├── api/                    # /convert, /info, /health
-│   ├── pipeline/               # tok potrubí; zná jen porty
-│   ├── ports/                  # rozhraní, datové typy, chyby
-│   ├── adapters/               # složka na port (pdfium sdílí dokument, proto jedna složka)
-│   ├── schema/                 # návrh schématu atr/docproc-json
-│   ├── paradata.py, validation.py, render_utils.py
+│   ├── pipeline/               # pipeline flow; knows only ports
+│   ├── ports/                  # interfaces, data types, errors
+│   ├── adapters/               # one folder per port (pdfium shares the document, hence one folder)
+│   ├── schema/                 # atr/docproc-json schema (draft until #17 is normative)
+│   ├── paradata.py, validation.py, tables.py, render_utils.py
 │   └── tests/
-├── models/layout-ppdoclayoutv3/  # služba rozvržení (ONNX Runtime na CPU, PyTorch pro GPU)
-├── training/layout/            # datová sada a dotrénování rozvržení (ArchaeoDocLayout)
-├── scripts/                    # vyhodnocení, export OpenAPI, stažení GGUF
-├── samples/                    # generátor syntetické testovací sady
+├── models/layout-ppdoclayoutv3/  # layout service (ONNX Runtime on CPU, PyTorch for GPU)
+├── training/layout/            # dataset and fine-tuning of the layout model (ArchaeoDocLayout)
+├── scripts/                    # evaluation, OpenAPI export, GGUF download
+├── samples/                    # generator of the synthetic test set
+├── .github/workflows/          # ci.yml (tests), images.yml (release images)
 └── docs/
 ```
 
-## 5. Docker compose
+## 6. Docker compose
 
-| Služba | Obsah | Kdy |
+| Service | Content | When |
 |---|---|---|
-| `atr-api` | potrubí a adaptéry v procesu | vždy |
-| `layout` | PP-DocLayoutV3, ONNX Runtime na CPU | vždy |
-| `ocr-text` | PaddleOCR-VL-1.6 za vLLM (NVIDIA) | profil `gpu` |
-| `ocr-alt` | GLM-OCR za vLLM (NVIDIA) | profil `alt` |
-| `ocr-text-vulkan`, `ocr-alt-vulkan` | tytéž modely přes llama.cpp (AMD, Intel) | profily `vulkan`, `vulkan-alt` |
+| `atr-api` | pipeline and in-process adapters | always |
+| `layout` | PP-DocLayoutV3, ONNX Runtime on CPU | always |
+| `ocr-text` | PaddleOCR-VL-1.6 behind vLLM (NVIDIA) | profile `gpu` |
+| `ocr-alt` | GLM-OCR behind vLLM (NVIDIA) | profile `alt` |
+| `ocr-text-vulkan`, `ocr-alt-vulkan` | the same models through llama.cpp (AMD, Intel) | profiles `vulkan`, `vulkan-alt` |
 
-Adresy služeb jdou měnit proměnnými prostředí (`LAYOUT_URL`, `OCR_TEXT_URL`, `OCR_ALT_URL`).
+Service addresses can be changed with environment variables (`LAYOUT_URL`, `OCR_TEXT_URL`, `OCR_ALT_URL`),
+the image version with `ATR_TAG`.
 
-## 6. Stav
+## 7. Status
 
-### Hotovo a ověřeno
+### Done and verified
 
-- Čtení PDF a obrázků, souřadnice na zobrazené straně (testy na otočených a oříznutých stranách, `UserUnit`).
-- Verdikt textové vrstvy včetně starší OCR vrstvy a nekvalitního textu; neúplná vrstva jde na OCR.
-- Rozvržení PP-DocLayoutV3 (ONNX, asi 0,6 s na stranu na CPU), úprava překryvů, pořadí čtení.
-- Rozpoznání bloků podle typu přes llama.cpp na AMD (PaddleOCR-VL-1.6, GLM-OCR).
-- Jazyk bloků a dokumentu, paradata (RO-Crate Process Run Crate), validace výstupu návrhem schématu.
-- Chybový model: 400, 413, 422 (trvalé selhání), 503 (dočasné), 500 (neplatný výstup).
-- Dotrénované rozvržení se třídou `handwriting`: [`aiscr/ArchaeoDocLayout`](https://huggingface.co/aiscr/ArchaeoDocLayout)
-  (zatím soukromé), postup a výsledky v [`training/layout/README.md`](../training/layout/README.md).
+- Reading PDFs and images, coordinates on the displayed page (tests on rotated and cropped pages, `UserUnit`).
+- Text layer verdict including an older OCR layer and poor text; an incomplete layer goes to OCR.
+- Layout with PP-DocLayoutV3 (ONNX, about 0.6 s per page on CPU), overlap refinement, reading order.
+- Block recognition by type through llama.cpp on AMD (PaddleOCR-VL-1.6, GLM-OCR).
+- Block and document language, paradata (RO-Crate Process Run Crate), output validation.
+- Output contract 1.1 aligned with docproc v1 (review of PR #5): block ids, `cellGrid`, caption links, docproc names.
+- Error model: 400, 413, 422 (permanent failure), 429 `busy` with `Retry-After`, 503 (temporary), 500 (invalid output); limits in `/info`, `limits_applied` in paradata, `openapi_sha256` in `/info`.
+- Exact dependency versions (`uv.lock`, base images pinned by digest, hash-pinned layout runtime).
+- Fine-tuned layout with a `handwriting` class: [`aiscr/ArchaeoDocLayout`](https://huggingface.co/aiscr/ArchaeoDocLayout)
+  (private for now), method and results in [`training/layout/README.md`](../training/layout/README.md).
 
-### Neověřeno
+### Not verified
 
-- OCR za vLLM na NVIDIA (profily `gpu`, `alt`) a připnutá verze obrazu vLLM (`VLLM_IMAGE`).
-- Prahy verdiktu textové vrstvy na skutečně poškozených PDF z AMČR (nastavené podle syntetických vzorků a 498 stran interních PDF).
-- CI na GitHubu (poprvé poběží po prvním push).
+- OCR behind vLLM on NVIDIA (profiles `gpu`, `alt`) and the pinned vLLM image (`VLLM_IMAGE`).
+- Table output of PaddleOCR-VL behind vLLM: the parser accepts both HTML and OTSL; which one the served model returns is to be checked on real tables.
+- Text layer verdict thresholds on genuinely damaged PDFs from AMČR (set from synthetic samples and 498 pages of internal PDFs).
+- The release image workflow (`images.yml`) – runs for the first time with the first tag.
 
-### Čeká na data nebo rozhodnutí
+### Waiting for data or decisions
 
-| Co | Na co čeká |
+| What | Waiting for |
 |---|---|
-| normativní schéma výstupu | [aiscr-docs-pipeline#17](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/17); v repozitáři je návrh |
-| výběr OCR modelu (PaddleOCR-VL, GLM-OCR) | strany s ověřeným přepisem; vzorek AMČR má jen anotace oblastí |
-| vyhodnocení pořadí čtení (`model` proti `xycut`) | anotace se skutečně seřazenými oblastmi |
-| čtení ručního písma | model, který ho přečte; zatím se jen označuje |
-| ArchaeoDocLayout ve výchozím compose | zveřejnění repozitáře modelu |
-| klasifikace stran (`ufal/vit-historical-page` z ATRIUM) | kontejner a adaptér; port je připravený |
-| kancelářské formáty (DOCX, ODT) | rozhodnutí, zda je má ATR brát |
-| shoda s digital-convert (ÚFAL) | oba nástroje mají vydávat stejný `atr/docproc-json`; srovnání v [aiscr-docs-pipeline#20](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/20) |
+| normative output schema | [aiscr-docs-pipeline#17](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/17); the repository holds the 1.1 draft |
+| choice of OCR model (PaddleOCR-VL, GLM-OCR) | pages with a verified transcription ([aiscr-management#157](https://github.com/ARUP-CAS/aiscr-management/issues/157)); the AMČR sample has region annotations only |
+| CER/WER and comparison with PCSS ([aiscr-atr#3](https://github.com/ARUP-CAS/aiscr-atr/issues/3)) | the same reference sample and the comparison set [aiscr-docs-pipeline#20](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/20) |
+| reading order evaluation (`model` vs `xycut`) | annotations with truly ordered regions |
+| reading handwriting | a model that reads it; for now it is only marked |
+| ArchaeoDocLayout in the default compose | publishing the model repository |
+| page classification (`ufal/vit-historical-page` from ATRIUM) | container and adapter; the port is ready |
+| office formats (DOCX, ODT) | decision whether ATR should take them (today digital-convert does, [aiscr-docs-pipeline#12](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/12)) |
+| agreement with digital-convert (ÚFAL) | both tools emit the same `atr/docproc-json`; comparison in [aiscr-docs-pipeline#20](https://github.com/ARUP-CAS/aiscr-docs-pipeline/issues/20) |
 
-## 7. Měření
+## 8. Measurements
 
-- **Rozvržení na 100 anotovaných stranách AMČR** (`scripts/eval_layout_segmonto.py`): původní
-  PP-DocLayoutV3 pokrývá 90 % oblastí; chybí hlavně rukopisné doplňky (33 %) a záhlaví/zápatí (34 %).
-  ArchaeoDocLayout na 38 stranách mimo trénink: 99 %, rukopisné doplňky 81 %, záhlaví/zápatí 100 %.
-- **Pořadí čtení** (`scripts/eval_reading_order.py`): pořadí oblastí v anotacích odpovídá poloze
-  jen na τ = 0,55, anotátoři ho neřadili; měření proto nic neříká.
-- **OCR**: srovnání obou modelů jen na jednotlivých stranách; PaddleOCR-VL lépe drží českou
-  diakritiku ve strojopisu, krátké ruční přípisy nečte dobře žádný z nich.
+- **Layout on 100 annotated AMČR pages** (`scripts/eval_layout_segmonto.py`): the original
+  PP-DocLayoutV3 covers 90 % of regions; mainly handwritten additions (33 %) and headers/footers (34 %) are missing.
+  ArchaeoDocLayout on 38 pages outside training: 99 %, handwritten additions 81 %, headers/footers 100 %.
+- **Reading order** (`scripts/eval_reading_order.py`): the region order in the annotations matches position
+  only at τ = 0.55; annotators did not order them, so the measurement says nothing.
+- **OCR**: both models compared on individual pages only; PaddleOCR-VL keeps Czech diacritics
+  in typescript better, neither reads short handwritten notes well.
 
-## 8. Podklady k volbě řešení
+## 9. Background for the chosen approach
 
-- **xberg 1.3.9** (pokus): směrování stran a text s polohou fungují; oblasti rozvržení nevrací,
-  PP-DocLayout-V3 nejde zvolit, souřadnice nejsou jednotné. Proto vlastní komponenty.
-- **Průzkum hotových řešení** (11/2026): žádné nesplňuje vše. Nejblíž je PaddleOCR-VL-1.6
-  (Apache-2.0; rozvržení a rozpoznání po blocích, bez textové vrstvy) a Docling (MIT; textová
-  vrstva a rozvržení, bez rozpoznání po blocích přes VLM).
-- **Detekce jazyka**: lingua-py (Apache-2.0) místo fastText, jehož aktuální model pro určení
-  jazyka má licenci jen pro nekomerční užití. Ze stejného důvodu není použit LayoutReader pro pořadí čtení.
-- **Trénink rozvržení**: oficiální cesta přes PaddleX neběží na AMD ani ARM, proto vlastní
-  trénink v PyTorch nad implementací z transformers.
+- **xberg 1.3.9** (trial): page routing and positioned text work; it returns no layout regions,
+  PP-DocLayout-V3 cannot be selected and coordinates are not uniform. Hence own components.
+- **Survey of existing solutions** (11/2026): none meets everything. Closest are PaddleOCR-VL-1.6
+  (Apache-2.0; layout and block-level recognition, no text layer) and Docling (MIT; text
+  layer and layout, no block-level recognition through a VLM).
+- **Language detection**: lingua-py (Apache-2.0) instead of fastText, whose current language
+  identification model is licensed for non-commercial use only. For the same reason LayoutReader is not used for reading order.
+- **Layout training**: the official PaddleX route does not run on AMD or ARM, hence own
+  training in PyTorch on top of the transformers implementation.

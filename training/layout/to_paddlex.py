@@ -1,20 +1,20 @@
-"""Převod datové sady COCO (build_dataset.py) do formátu PaddleX pro PP-DocLayoutV3.
+"""Convert the COCO dataset (build_dataset.py) to PaddleX format for PP-DocLayoutV3.
 
-PaddleX (modul layout_analysis, dataset COCOInstSegDataset) chce u každého objektu
-polygon v `segmentation` a pořadí čtení `read_order` (0, 1, 2, … v rámci strany).
-LADaS pořadí čtení nemá a nepokrývá všechny třídy V3. Obojí se doplní z předpovědí
-původního PP-DocLayoutV3 (služba rozvržení, `--layout-url`):
+PaddleX (layout_analysis module, COCOInstSegDataset) expects each object to have
+a polygon in `segmentation` and a reading order `read_order` (0, 1, 2, … within the page).
+LADaS has no reading order and does not cover all V3 classes. Both are filled in from
+predictions of the original PP-DocLayoutV3 (layout service, `--layout-url`):
 
-* read_order: anotovaný blok převezme pořadí bloku modelu, se kterým se nejvíc
-  překrývá; bloky bez protějšku se zařadí podle XY-cut mezi nejbližší spárované;
-* pseudo-popisky: předpovědi modelu ve třídách, které datová sada nemá
-  (`--pseudo-classes`), s jistotou ≥ --pseudo-min-conf a bez překryvu s anotací,
-  se přidají jako anotace s příznakem `pseudo: true`. Model tak tyto třídy
-  při dotrénování nezapomene.
+* read_order: an annotated block takes the order of the model block it overlaps most;
+  blocks without a counterpart are placed by XY-cut between the nearest matched ones;
+* pseudo-labels: model predictions in classes the dataset lacks (`--pseudo-classes`),
+  with confidence ≥ --pseudo-min-conf and no overlap with an annotation, are added as
+  annotations flagged `pseudo: true`, so the model does not forget these classes
+  during fine-tuning.
 
-Bez `--layout-url` se pořadí určí jen XY-cut a pseudo-popisky se nepřidají.
+Without `--layout-url` the order comes from XY-cut only and no pseudo-labels are added.
 
-Výstup (OUT): images/ (odkazy na obrázky), annotations/instance_{train,val,test}.json
+Output (OUT): images/ (links to images), annotations/instance_{train,val,test}.json
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from PIL import Image
 from atr.adapters.reading_order.adapters import XYCutReadingOrder
 from atr.ports.types import BBox, BlockType, LayoutBlock, PageGeometry
 
-# Třídy V3, které LADaS ani anotace AMČR nemají (bez nejednoznačných jmen ze služby:
-# formula/header/footer/text tam slučují dvojice tříd).
+# V3 classes absent from both LADaS and the AMČR annotations (excluding ambiguous service
+# names: formula/header/footer/text merge pairs of classes there).
 DEFAULT_PSEUDO = ["abstract", "algorithm", "chart", "content", "formula_number", "reference",
                   "reference_content", "vision_footnote"]
 
@@ -62,13 +62,13 @@ def predict(client: httpx.Client, url: str, path: Path) -> list[dict]:
 
 
 def order_annotations(anns: list[dict], preds: list[dict], width: int, height: int, min_iou: float) -> None:
-    """Doplní ann['read_order'] (0..n-1)."""
+    """Fill in ann['read_order'] (0..n-1)."""
     geometry = PageGeometry(1, width, height, 0)
-    # Index anotace nese source_label: `order()` pole order přečísluje na 0..n-1.
+    # source_label carries the annotation index: `order()` renumbers the order field to 0..n-1.
     blocks = [LayoutBlock(BlockType.TEXT, BBox(*xyxy(a["bbox"])), 1.0, source_label=str(i))
               for i, a in enumerate(anns)]
     geo = [int(b.source_label) for b in XYCutReadingOrder(sections=False).order(blocks, geometry)]
-    # geo[k] = index anotace na k-tém místě podle XY-cut
+    # geo[k] = index of the annotation at position k according to XY-cut
     matched: dict[int, float] = {}
     for i, a in enumerate(anns):
         box = xyxy(a["bbox"])
@@ -82,20 +82,20 @@ def order_annotations(anns: list[dict], preds: list[dict], width: int, height: i
             last = matched[i]
             keys[i] = matched[i]
         else:
-            keys[i] = last + 0.5 + rank * 1e-6  # za nejbližší předchozí spárovaný blok
+            keys[i] = last + 0.5 + rank * 1e-6  # after the nearest preceding matched block
     for n, i in enumerate(sorted(range(len(anns)), key=lambda i: keys[i])):
         anns[i]["read_order"] = n
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("dataset", type=Path, help="výstup build_dataset.py")
+    ap.add_argument("dataset", type=Path, help="output of build_dataset.py")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--layout-url", help="služba PP-DocLayoutV3 pro pořadí čtení a pseudo-popisky")
+    ap.add_argument("--layout-url", help="PP-DocLayoutV3 service for reading order and pseudo-labels")
     ap.add_argument("--pseudo-classes", nargs="*", default=DEFAULT_PSEUDO)
     ap.add_argument("--pseudo-min-conf", type=float, default=0.5)
     ap.add_argument("--match-iou", type=float, default=0.3)
-    ap.add_argument("--limit", type=int, default=0, help="nejvýš tolik stran na část (na zkoušku)")
+    ap.add_argument("--limit", type=int, default=0, help="at most this many pages per split (smoke test)")
     args = ap.parse_args()
 
     (args.out / "annotations").mkdir(parents=True, exist_ok=True)

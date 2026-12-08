@@ -1,16 +1,16 @@
-"""Obecné řešení překryvů mezi bloky rozvržení.
+"""Generic resolution of overlaps between layout blocks.
 
-Nic specifického pro typ dokumentu, jen geometrie:
+Nothing specific to the document type, geometry only:
 
-1. Vnořený duplikát: čitelný blok, který leží z ≥ `contained` uvnitř jiného
-   čitelného bloku, se vypustí (jeho text se přečte s větším blokem).
-   Bloky uvnitř obrázku zůstávají, obrázek se nečte. Obrázky a ruční písmo
-   se nevypouštějí ani neslučují, jen se označují.
-2. Výrazný překryv dvou bloků stejného typu (překryv ≥ `merge` výšky, resp.
-   šířky menšího z nich): bloky se sloučí do jednoho. Typicky dva řádkové
-   bloky, které model posadil přes sebe; řez by přesekl písmena.
-3. Tenký překryv bloků navazujících hranou: společný pás se rozdělí napůl.
-   Hlubší překryv různých typů (poznámka přes odstavec) se ponechá.
+1. Nested duplicate: a readable block lying ≥ `contained` inside another
+   readable block is dropped (its text is read with the larger block).
+   Blocks inside a picture stay, the picture is not read. Pictures and handwriting
+   are neither dropped nor merged, only marked.
+2. Strong overlap of two blocks of the same type (overlap ≥ `merge` of the height,
+   or width, of the smaller one): the blocks are merged into one. Typically two line
+   blocks the model placed on top of each other; a cut would slice through letters.
+3. Thin overlap of blocks adjoining at an edge: the shared strip is split in half.
+   A deeper overlap of different types (a note across a paragraph) is kept.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from atr import __version__
 from atr.ports.types import NON_TEXT_TYPES, BBox, ComponentInfo, LayoutBlock, PageGeometry
 from atr.registry import register
 
-# Bloky, které se nečtou a nemají se s ostatními dělit o plochu (zůstávají, i když
-# leží uvnitř jiného bloku: chceme vědět, kde jsou).
+# Blocks that are not read and must not share area with others (they stay even when
+# lying inside another block: we want to know where they are).
 _NOT_READ = NON_TEXT_TYPES
 
 
@@ -40,14 +40,14 @@ class OverlapRefiner:
     def refine(self, blocks: list[LayoutBlock], geometry: PageGeometry) -> list[LayoutBlock]:
         readable = [i for i, b in enumerate(blocks) if b.type not in _NOT_READ]
 
-        # 1. vnořené duplikáty: projít od největších, menší uvnitř vypustit
+        # 1. nested duplicates: go from the largest, drop smaller ones inside
         kept: list[int] = []
         for i in sorted(readable, key=lambda i: -blocks[i].bbox.area):
             if any(_inside(blocks[i].bbox, blocks[k].bbox) >= self.contained for k in kept):
                 continue
             kept.append(i)
 
-        # 2. výrazné překryvy bloků stejného typu: sloučit (opakovat, dokud se něco slučuje)
+        # 2. strong overlaps of blocks of the same type: merge (repeat while anything merges)
         boxes = {i: blocks[i].bbox for i in kept}
         merged = True
         while merged:
@@ -64,13 +64,13 @@ class OverlapRefiner:
                 if merged:
                     break
 
-        # 3. malé překryvy: dělit napůl
+        # 3. small overlaps: split in half
         for a in range(len(kept)):
             for b in range(a + 1, len(kept)):
                 i, j = kept[a], kept[b]
                 boxes[i], boxes[j] = _split(boxes[i], boxes[j], self.merge)
 
-        # Výsledek v původním pořadí; pořadí čtení řeší jiná komponenta.
+        # Result in the original order; reading order is handled by another component.
         out = []
         for i, block in enumerate(blocks):
             if block.type in _NOT_READ:
@@ -84,7 +84,7 @@ class OverlapRefiner:
         oh = min(a.y1, b.y1) - max(a.y0, b.y0)
         if ow <= 0 or oh <= 0:
             return False
-        # překryv přes menší z rozměrů (nad sebou → výška, vedle sebe → šířka)
+        # overlap along the smaller dimension (stacked → height, side by side → width)
         if oh <= ow:
             return oh >= self.merge * min(a.height, b.height)
         return ow >= self.merge * min(a.width, b.width)
@@ -99,13 +99,13 @@ def _union(a: BBox, b: BBox) -> BBox:
 
 
 def _split(a: BBox, b: BBox, max_ratio: float = 0.25) -> tuple[BBox, BBox]:
-    """Rozdělí napůl tenký překryv dvou bloků, které na sebe navazují hranou.
+    """Splits in half a thin overlap of two blocks adjoining at an edge.
 
-    Řeže se jen po ose, na které jsou bloky posunuté (jeden začíná i končí dřív než
-    druhý) a kde je překryv tenký proti oběma blokům (< `max_ratio` jejich rozměru).
-    Když jeden blok zasahuje hluboko do druhého (např. ruční poznámka přes odstavec),
-    řez by ukrojil kus většího bloku, proto se takový překryv ponechá; o čistý
-    výřez se postará zabílení sousedů při rozpoznávání.
+    A cut is made only along the axis on which the blocks are staggered (one starts and
+    ends before the other) and where the overlap is thin relative to both blocks
+    (< `max_ratio` of their size). When one block reaches deep into the other (e.g. a
+    handwritten note across a paragraph), a cut would slice off part of the larger block,
+    so such an overlap is kept; whiting out neighbours during recognition keeps the crop clean.
     """
     ow = min(a.x1, b.x1) - max(a.x0, b.x0)
     oh = min(a.y1, b.y1) - max(a.y0, b.y0)

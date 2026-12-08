@@ -1,4 +1,4 @@
-"""Adaptéry `pdfium` na syntetické sadě se známou geometrií (samples/generate.py)."""
+"""`pdfium` adapters on a synthetic set with known geometry (samples/generate.py)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import generate
 
 registry.load_builtin_adapters()
 
-TOL = 3.0  # bodů; volné rámečky znaků jsou o něco větší než odhad z metrik písma
+TOL = 3.0  # points; loose character boxes are slightly larger than the font-metrics estimate
 PDF_SAMPLES = ["born_digital", "rotated_90", "rotated_180", "rotated_270", "cropped",
                "cropped_rotated_90", "user_unit_2"]
 
@@ -70,7 +70,7 @@ def test_word_position_on_displayed_page(samples, name):
 
 @pytest.mark.parametrize("name", ["born_digital", "rotated_90", "cropped_rotated_90", "user_unit_2"])
 def test_render_and_text_share_coordinates(samples, name):
-    """Na vykreslené straně je pod polohou značky inkoust, mimo ni (vpravo) ne."""
+    """On the rendered page there is ink under the marker position and none beside it (to the right)."""
     root, _ = samples
     doc = _open(root / f"{name}.pdf")
     try:
@@ -92,7 +92,7 @@ def test_render_and_text_share_coordinates(samples, name):
 def test_czech_text_layer(samples):
     root, expected = samples
     if not expected["_font"]["czech"]:
-        pytest.skip("bez písma s českými znaky (nastav ATR_TEST_FONT)")
+        pytest.skip("no font with Czech characters (set ATR_TEST_FONT)")
     doc = _open(root / "born_digital.pdf")
     try:
         layer = PdfiumTextLayerReader().read(doc, 1)
@@ -131,7 +131,7 @@ def test_image_input(samples, name, pages):
         doc.close()
     if name == "scan_300dpi.png":
         assert (g.width, g.height) == pytest.approx(
-            (expected[name]["page"]["width"], expected[name]["page"]["height"]), abs=0.01)  # PNG ukládá DPI zaokrouhleně
+            (expected[name]["page"]["width"], expected[name]["page"]["height"]), abs=0.01)  # PNG stores DPI rounded
 
 
 def test_unreadable_input_is_reported():
@@ -144,7 +144,7 @@ def test_unreadable_input_is_reported():
 
 
 def test_pipeline_on_mixed_pdf(samples):
-    """Smíšené PDF projde potrubím s reálnou čtečkou: text, sken, prázdná strana."""
+    """A mixed PDF goes through the pipeline with the real reader: text, scan, blank page."""
     root, _ = samples
     raw = {
         "ports": {
@@ -171,18 +171,18 @@ def test_pipeline_on_mixed_pdf(samples):
     assert routes == [(1, "digital"), (2, "ocr"), (3, "empty")]
     assert generate.MARKER in out["pages"][0]["blocks"][0]["content"]
     assert out["pages"][1]["blocks"][0]["content"] == "rozpoznaný text"
-    json.dumps(out)  # výstup jde serializovat
+    json.dumps(out)  # output is serializable
 
 
 @pytest.mark.parametrize("name", ["old_ocr", "garbled_mojibake", "garbled_spaced", "garbled_glued",
                                   "garbled_nonsense", "born_digital", "rotated_90", "scan"])
 def test_text_layer_verdicts(samples, name):
-    """Starší OCR vrstva → ocr, nekvalitní text → garbled, dobrý text → digital, sken → none."""
+    """Old OCR layer → ocr, poor text → garbled, good text → digital, scan → none."""
     from atr.adapters.text_layer_judge.rules import RulesTextLayerJudge
 
     root, expected = samples
     if name not in expected:
-        pytest.skip("vzorek vyžaduje písmo s češtinou")
+        pytest.skip("sample requires a font with Czech characters")
     doc = _open(root / f"{name}.pdf")
     try:
         layer = PdfiumTextLayerReader().read(doc, 1)

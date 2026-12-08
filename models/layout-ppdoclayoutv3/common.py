@@ -1,4 +1,4 @@
-"""Společné části služeb rozvržení (server.py pro PyTorch, server_onnx.py pro ONNX Runtime)."""
+"""Shared parts of the layout services (server.py for PyTorch, server_onnx.py for ONNX Runtime)."""
 
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ class PredictRequest(BaseModel):
 
 
 def decode_image(req: PredictRequest, max_pixels: int) -> Image.Image:
-    """Base64 → obrázek RGB; 400 pro neplatná data, 413 pro příliš velký obrázek."""
+    """Base64 → RGB image; 400 for invalid data, 413 for an image that is too large."""
     try:
         image = Image.open(io.BytesIO(base64.b64decode(req.image_png_base64)))
     except (UnidentifiedImageError, ValueError, binascii.Error) as exc:
-        raise HTTPException(400, f"neplatný obrázek: {exc}") from exc
+        raise HTTPException(400, f"invalid image: {exc}") from exc
     if image.width * image.height > max_pixels:
-        raise HTTPException(413, f"obrázek má víc než {max_pixels} pixelů")
+        raise HTTPException(413, f"image has more than {max_pixels} pixels")
     return image.convert("RGB")
 
 
@@ -37,7 +37,7 @@ def iou(a: list[float], b: list[float]) -> float:
 
 
 def dedupe(blocks: list[dict], threshold: float) -> list[dict]:
-    """Detekce téže oblasti s různou třídou (IoU ≥ threshold) sloučí na tu s vyšší jistotou."""
+    """Merge detections of the same region with different labels (IoU ≥ threshold) into the more confident one."""
     keep: list[dict] = []
     for block in blocks:
         twin = next((k for k in keep if iou(k["bbox_px"], block["bbox_px"]) >= threshold), None)

@@ -1,7 +1,7 @@
-"""Testovací adaptéry `fake` pro všechny porty.
+"""Test `fake` adapters for all ports.
 
-Slouží k testům potrubí a k vývoji bez GPU. Dokument je popsaný jako JSON
-(viz `FakeDocumentSpec`), ne jako PDF.
+Used for pipeline tests and for development without a GPU. The document is described
+as JSON (see `FakeDocumentSpec`), not as a PDF.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from atr.ports.types import (
 )
 from atr.registry import register
 
-# Formát vstupu:
+# Input format:
 # {"pages": [{"width": 595, "height": 842, "rotation": 0,
 #             "text_lines": [{"text": "...", "bbox": [x0,y0,x1,y1]}],
 #             "blocks": [{"type": "text", "bbox": [...], "confidence": 0.9}],
@@ -111,7 +111,7 @@ class FakePageClassifier:
 
 @register("layout", "fake")
 class FakeLayoutDetector:
-    """Bloky bere ze specifikace dokumentu, kterou si pamatuje page_source."""
+    """Takes blocks from the document specification remembered by page_source."""
 
     def __init__(self, blocks_by_page: dict[int, list[dict]] | None = None) -> None:
         self.blocks_by_page = blocks_by_page or {}

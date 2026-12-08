@@ -1,4 +1,4 @@
-"""Tok potrubí. Zná jen porty z `atr.ports`, žádný konkrétní nástroj."""
+"""Pipeline flow. Knows only the ports from `atr.ports`, never a concrete tool."""
 
 from atr.pipeline.pipeline import Pipeline, PipelineError
 

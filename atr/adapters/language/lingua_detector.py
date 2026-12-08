@@ -1,7 +1,7 @@
-"""Detekce jazyka přes lingua-py (Apache-2.0, offline, bez služby).
+"""Language detection with lingua-py (Apache-2.0, offline, no service).
 
-Jazyky jsou omezené na `languages` (ISO 639-1); menší výběr = přesnější a rychlejší
-rozhodování. Krátký text nebo text bez písmen jazyk nedostane.
+Languages are restricted to `languages` (ISO 639-1); a smaller set means more accurate
+and faster decisions. Short text or text without letters gets no language.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Klient kontejneru s modelem rozvržení (protokol v docs/model-services.md)."""
+"""Client for the layout model container (protocol in docs/model-services.md)."""
 
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ INFO_TTL_S = 60.0
 
 @register("layout", "http")
 class HttpLayoutDetector:
-    """Posílá obrázek strany na `POST {url}/predict`, dostává bloky v pixelech
-    obrázku a převádí je na body zobrazené strany. Třídy modelu mapuje na
-    `BlockType` podle `label_map` (výchozí mapa je u služby v `/info`)."""
+    """Sends the page image to `POST {url}/predict`, receives blocks in image pixels
+    and converts them to points of the displayed page. Maps model classes to
+    `BlockType` using `label_map` (the default map is provided by the service in `/info`)."""
 
     def __init__(
         self,
@@ -57,8 +57,8 @@ class HttpLayoutDetector:
                 continue
             x0, y0, x1, y1 = item["bbox_px"]
             label = item["label"]
-            # Obrázek je zaokrouhlený na celé pixely, takže blok u okraje může stranu
-            # o zlomek bodu přesáhnout: oříznout na stranu, zdegenerované vypustit.
+            # The image is rounded to whole pixels, so a block at the edge may exceed the page
+            # by a fraction of a point: clip to the page, drop degenerate blocks.
             bx0, by0 = max(0.0, x0 * k), max(0.0, y0 * k)
             bx1, by1 = min(geometry.width, x1 * k), min(geometry.height, y1 * k)
             if bx1 <= bx0 or by1 <= by0:
@@ -75,7 +75,7 @@ class HttpLayoutDetector:
         return blocks
 
     def info(self) -> ComponentInfo:
-        # Popis modelu obnovovat: po výměně kontejneru rozvržení mají paradata hlásit nový model.
+        # Refresh the model description: after the layout container is replaced, paradata must report the new model.
         if self._info is None or time.monotonic() - self._info_at > INFO_TTL_S:
             try:
                 resp = self.client.get(f"{self.url}/info", timeout=5.0)
@@ -83,7 +83,7 @@ class HttpLayoutDetector:
                 self._info = resp.json()
                 self._info_at = time.monotonic()
             except (httpx.HTTPError, ValueError):
-                # Nedostupná služba nesmí shodit /info; zkusí se znovu příště.
+                # An unavailable service must not break /info; it is retried next time.
                 return ComponentInfo("layout", "unreachable", "unknown", {"url": self.url})
         return ComponentInfo(
             "layout",

@@ -1,14 +1,14 @@
-# Mapa zón SegmOnto (LADaS, anotace AMČR v eScriptoriu) → třídy PP-DocLayoutV3 + handwriting.
+# Mapping of SegmOnto zones (LADaS, AMČR annotations in eScriptorium) → PP-DocLayoutV3 classes + handwriting.
 #
-# Cílový slovník je slovník PP-DocLayoutV3 (25 tříd, pořadí jako v PaddleX), na konec
-# je přidaná třída `handwriting` (ručně psané doplňky a poznámky).
+# The target label set is that of PP-DocLayoutV3 (25 classes, same order as in PaddleX), with
+# the `handwriting` class appended (handwritten additions and notes).
 #
-# Hodnoty:
-#   <třída>        oblast se převede na tuto třídu
-#   drop           oblast se vypustí (není obsah strany, nebo leží uvnitř jiné oblasti)
-#   rule:<jméno>   třída se určí pravidlem v build_dataset.py (popsáno u pravidla)
+# Values:
+#   <class>        the region is mapped to this class
+#   drop           the region is dropped (not page content, or lies inside another region)
+#   rule:<name>    the class is decided by a rule in build_dataset.py (described at the rule)
 #
-# Rozhodnutí k revizi jsou označená „REVIZE“.
+# Decisions open for review are marked "REVIEW".
 
 classes:
   - abstract
@@ -36,25 +36,25 @@ classes:
   - text
   - vertical_text
   - vision_footnote
-  - handwriting          # nová třída
+  - handwriting          # new class
 
 zones:
-  # --- hlavní text ---
+  # --- main text ---
   MainZone-P: text
   MainZone-P-Continued: text
   MainZone-PStructured: text
   MainZone-PStyled: text
-  MainZone-Entry: text            # položka katalogu
+  MainZone-Entry: text            # catalogue entry
   MainZone-Entry-Continued: text
-  MainZone-Sp: text               # replika v divadelní hře
+  MainZone-Sp: text               # speech in a play
   MainZone-Sp-Continued: text
-  MainZone-Lg: text               # verš
+  MainZone-Lg: text               # verse
   MainZone-Lg-Continued: text
   MainZone-List: text
   MainZone-List-Continued: text
   MainZone-Item: text
   MainZone-Other: text
-  MainZone-Ab: text               # REVIZE: odstavec bez typu v anotacích AMČR
+  MainZone-Ab: text               # REVIEW: untyped paragraph in AMČR annotations
   MainZone-Address: text
   MainZone-Signed: text
   MainZone-Signature: text
@@ -62,23 +62,23 @@ zones:
   MainZone-Date: text
   MainZone-Head: paragraph_title
   MainZone-HeadStructured: paragraph_title
-  TitlePageZone: doc_title        # REVIZE: celá titulní strana; V3 zná jen nadpis dokumentu
+  TitlePageZone: doc_title        # REVIEW: whole title page; V3 only knows the document title
   TitlePageZone-Index: text
 
-  # --- záhlaví, zápatí, číslování ---
+  # --- headers, footers, numbering ---
   RunningTitleZone: header
   NumberingZone: number
-  QuireMarksZone: footer          # archová signatura dole na straně
+  QuireMarksZone: footer          # quire mark at the bottom of the page
 
-  # --- okraje a rukopis ---
-  MarginTextZone-Notes: rule:notes          # dole přes šířku strany → footnote, jinak aside_text
+  # --- margins and handwriting ---
+  MarginTextZone-Notes: rule:notes          # at the bottom across the page width → footnote, otherwise aside_text
   MarginTextZone-Notes-Continued: rule:notes
   MarginTextZone-PStructured: aside_text
   MarginTextZone-PStyled: aside_text
   MarginTextZone-Ab: aside_text
   MarginTextZone-ManuscriptAddendum: handwriting
 
-  # --- obrázky, tabulky, vzorce, razítka ---
+  # --- images, tables, formulas, stamps ---
   GraphicZone: image
   GraphicZone-Decoration: image
   GraphicZone-Part: image
@@ -88,24 +88,24 @@ zones:
   GraphicZone-FigDesc: figure_title
   FigureZone-Head: figure_title
   FigureZone-FigDesc: figure_title
-  GraphicZone-TextualContent: drop          # text uvnitř obrázku, čte se s obrázkem
+  GraphicZone-TextualContent: drop          # text inside an image, read with the image
   GraphicZone-Maths: display_formula
   TableZone: table
   TableZone-Continued: table
-  TableZone-Head: figure_title              # titulek tabulky
+  TableZone-Head: figure_title              # table title
   StampZone: seal
   StampZone-Sticker: seal
 
-  # --- formuláře (V3 nemá třídu formuláře; model je dnes čte jako tabulku) ---
-  MainZone-Form: table                      # REVIZE
-  FormZone: table                           # REVIZE
-  FormZone-Head: drop                       # leží uvnitř FormZone
+  # --- forms (V3 has no form class; the model currently reads them as tables) ---
+  MainZone-Form: table                      # REVIEW
+  FormZone: table                           # REVIEW
+  FormZone-Head: drop                       # lies inside FormZone
   FormZone-Part: drop
   FormZone-Field: drop
 
-  # --- neobsah ---
-  DropCapitalZone: drop                     # iniciála je součást odstavce
-  DigitizationArtefactZone: drop            # prsty, pravítka, okraje skenu
+  # --- non-content ---
+  DropCapitalZone: drop                     # a drop capital is part of the paragraph
+  DigitizationArtefactZone: drop            # fingers, rulers, scan borders
   DamageZone: drop
   Undefined: drop
   Orphan: drop

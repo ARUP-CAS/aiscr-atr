@@ -1,4 +1,4 @@
-"""Rozpoznávač bloků za rozhraním kompatibilním s OpenAI (vLLM, SGLang)."""
+"""Block recognizer behind an OpenAI-compatible API (vLLM, SGLang)."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from atr.registry import register
 
 @register("recognizer", "openai")
 class OpenAIBlockRecognizer:
-    """Pošle výřez bloku s pokynem a vrátí text.
+    """Sends the block crop with a prompt and returns the text.
 
-    `prompt` je pokyn modelu pro daný typ úlohy, např. "OCR:" nebo
+    `prompt` is the model instruction for the given task type, e.g. "OCR:" or
     "Table Recognition:" (PaddleOCR-VL), "Text Recognition:" (GLM-OCR).
-    Jeden rozpoznávač = jedna úloha; tabulka typ bloku → rozpoznávač je
-    v konfiguraci potrubí.
+    One recognizer = one task; the block type → recognizer table is in the
+    pipeline configuration.
     """
 
     def __init__(
@@ -42,8 +42,8 @@ class OpenAIBlockRecognizer:
 
     def recognize(self, crop: PageImage, block: LayoutBlock) -> RecognizedContent:
         image_url = "data:image/png;base64," + base64.b64encode(crop.png).decode("ascii")
-        # Výstup useknutý limitem tokenů není úplný výsledek. Jednou se zkusí znovu
-        # s dvojnásobným limitem (hustá tabulka); když ani to nestačí, blok selže.
+        # Output cut off by the token limit is not a complete result. Retry once with
+        # double the limit (dense table); if that is still not enough, the block fails.
         finish = None
         for max_tokens in (self.max_tokens, self.max_tokens * 2):
             try:
@@ -58,7 +58,7 @@ class OpenAIBlockRecognizer:
             if finish != "length":
                 break
         raise ProcessingError("recognition_incomplete",
-                              f"model {self.model} skončil s finish_reason={finish!r}")
+                              f"model {self.model} finished with finish_reason={finish!r}")
 
     def _post(self, image_url: str, max_tokens: int) -> httpx.Response:
         resp = self.client.post(

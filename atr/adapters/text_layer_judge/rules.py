@@ -1,22 +1,22 @@
-"""Verdikt textové vrstvy: použitelná (digital), vadná (garbled), starší OCR (ocr), žádná (none).
+"""Text layer verdict: usable (digital), broken (garbled), older OCR (ocr), none (none).
 
-Kontroly jsou obecné, nezávislé na typu dokumentu, a jdou v tomto pořadí:
+The checks are generic, independent of the document type, and run in this order:
 
-1. žádný text → `none`;
-2. **starší OCR vrstva**: většina znaků je neviditelná (PDF režim vykreslení 3) a strana
-   je převážně obrázek. Takové vrstvě nevěříme a strana jde znovu na OCR → `ocr`;
-3. **vadné znaky**: soukromá oblast Unicode, náhradní znak, řídicí znaky, znaky bez
-   mapování na Unicode a značky `(cid:N)` → `garbled`;
-4. **chybné kódování** (mojibake, např. „Å¾“ místo „ž“) → `garbled`;
-5. **rozpadlá slova**: text rozsekaný na jednotlivá písmena („N á l e z“) → `garbled`;
-6. **slepená slova**: chybí mezery, slova jsou nepřirozeně dlouhá → `garbled`;
-7. **nesmyslná slova** (jen latinka): velký podíl „slov“ bez samohlásky (r a l se počítají, kvůli
-   „vlk“, „prst“) nebo s nesmyslnými znaky uprostřed → `garbled`;
-8. **příliš mnoho symbolů** proti písmenům a číslicím → `garbled`;
-9. jinak `digital`.
+1. no text → `none`;
+2. **older OCR layer**: most characters are invisible (PDF render mode 3) and the page
+   is mostly an image. Such a layer is not trusted and the page goes to OCR again → `ocr`;
+3. **bad characters**: Unicode private use area, replacement character, control characters,
+   characters without a Unicode mapping and `(cid:N)` markers → `garbled`;
+4. **wrong encoding** (mojibake, e.g. "Å¾" instead of "ž") → `garbled`;
+5. **broken-up words**: text split into single letters ("N á l e z") → `garbled`;
+6. **glued words**: missing spaces, words are unnaturally long → `garbled`;
+7. **implausible words** (Latin script only): a large share of "words" without a vowel
+   (r and l count, because of Czech "vlk", "prst") or with nonsense characters inside → `garbled`;
+8. **too many symbols** relative to letters and digits → `garbled`;
+9. otherwise `digital`.
 
-Krátký text (méně než `min_chars` znaků) se hodnotí jen kontrolami 1–3, ostatní by
-na pár slovech dávaly náhodné výsledky. Prahy jsou v konfiguraci.
+Short text (fewer than `min_chars` characters) is judged only by checks 1–3; the others
+would give random results on a few words. Thresholds are in the configuration.
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ from atr.ports.types import (
 from atr.registry import register
 
 _CID = re.compile(r"\(cid:\d+\)")
-# Typické dvojice znaků z UTF-8 přečteného jako Latin-1/CP1250 (ž → Å¾, á → Ã¡, ě → Ä›, ’ → â€™).
+# Typical character pairs from UTF-8 read as Latin-1/CP1250 (ž → Å¾, á → Ã¡, ě → Ä›, ’ → â€™).
 _MOJIBAKE = re.compile(r"[ÃÅÄÂâ][\u0080-¿Ā-ſ‘-›€™]")
 _VOWELS = set("aeiouyáéěíóúůýäëïöüœæàèìòùâêîôûåørlŕĺ")
 _TOKEN = re.compile(r"\S+")
-_WORD_CHARS = re.compile(r"^[^\W\d_]+$")  # jen písmena
-# Opakované znaky (oddělovací čáry „____“, tečkované obsahy „.....“) a odkazy se nehodnotí.
+_WORD_CHARS = re.compile(r"^[^\W\d_]+$")  # letters only
+# Repeated characters (separator lines "____", dotted tables of contents ".....") and links are not judged.
 _RUNS = re.compile(r"(\S)\1{3,}")
 _LINKS = re.compile(r"\S*(?:https?://|www\.|@)\S*|\S+\.(?:cz|com|org|eu|net)\S*", re.IGNORECASE)
 
@@ -86,7 +86,7 @@ class RulesTextLayerJudge:
         chars = [c for c in text if not c.isspace()]
         n = len(chars)
         if n == 0:
-            # Bez textu nejde rozlišit sken od prázdné strany; rozhodne router a rozvržení.
+            # Without text a scan cannot be told apart from an empty page; the router and layout decide.
             return TextLayerJudgement(TextLayerVerdict.NONE, "no_text_layer", 0.0)
 
         invisible = layer.invisible_chars / n
@@ -115,8 +115,8 @@ class RulesTextLayerJudge:
 
         if letter_words:
             single = sum(len(w) == 1 for w in letter_words) / len(letter_words)
-            # Jednopísmenné předložky a spojky (v, s, k, z, a, i, o, u) jsou běžné; rozpadlý text
-            # má jednopísmenných „slov“ většinu.
+            # Single-letter prepositions and conjunctions (Czech v, s, k, z, a, i, o, u) are common;
+            # broken-up text consists mostly of single-letter "words".
             if single > p["max_single_letter_ratio"]:
                 return TextLayerJudgement(TextLayerVerdict.GARBLED, f"single_letter_ratio={single:.2f}", 1 - single)
 
@@ -124,8 +124,8 @@ class RulesTextLayerJudge:
         if long_words > p["max_long_word_ratio"]:
             return TextLayerJudgement(TextLayerVerdict.GARBLED, f"long_word_ratio={long_words:.2f}", 1 - long_words)
 
-        # Věrohodnost slov umíme posoudit jen u latinky; jiná písma (azbuka, řečtina)
-        # se nehodnotí, aby čistý text nešel zbytečně na OCR.
+        # Word plausibility can be judged only for Latin script; other scripts (Cyrillic, Greek)
+        # are not judged so that clean text does not go to OCR needlessly.
         candidates = [w.lower() for w in words if len(w) >= 3 and any(ch.isalpha() for ch in w)
                       and not any(ch.isdigit() for ch in w) and _latin(w)]
         if candidates:
@@ -146,12 +146,12 @@ class RulesTextLayerJudge:
 
 
 def _latin(word: str) -> bool:
-    """Všechna písmena slova jsou latinka."""
+    """All letters of the word are Latin script."""
     return all("LATIN" in unicodedata.name(ch, "") for ch in word if ch.isalpha())
 
 
 def _implausible(word: str) -> bool:
-    """Slovo bez samohlásky (včetně slabičného r/l), nebo se symbolem uprostřed."""
+    """A word without a vowel (including syllabic r/l), or with a symbol inside."""
     letters = [ch for ch in word if ch.isalpha()]
     if not letters:
         return True

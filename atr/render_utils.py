@@ -1,4 +1,4 @@
-"""Pomocné funkce nad vykreslenou stranou."""
+"""Helper functions for a rendered page."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from atr.ports.types import BBox, PageImage
 
 
 def decode(image: PageImage) -> Image.Image:
-    """Dekóduje PNG strany jednou; výsledek jde předat `crop` pro všechny bloky strany."""
+    """Decodes the page PNG once; the result can be passed to `crop` for all blocks of the page."""
     img = Image.open(io.BytesIO(image.png))
     img.load()
     return img
@@ -18,11 +18,11 @@ def decode(image: PageImage) -> Image.Image:
 
 def crop(image: PageImage, bbox: BBox, padding_pt: float = 0.0, mask: list[BBox] | None = None,
          decoded: Image.Image | None = None) -> PageImage:
-    """Výřez bloku (bbox v bodech) z vykreslené strany jako nový PageImage.
+    """Crop of a block (bbox in points) from the rendered page as a new PageImage.
 
-    `mask`: obdélníky sousedních bloků; jejich části mimo vlastní blok se ve
-    výřezu zabílí, aby model nečetl kusy sousedního textu z okraje výřezu.
-    `decoded`: už dekódovaná strana (`decode`), aby se PNG nečetlo pro každý blok znovu.
+    `mask`: rectangles of neighbouring blocks; their parts outside the block itself are
+    whited out in the crop so the model does not read fragments of neighbouring text at its edges.
+    `decoded`: an already decoded page (`decode`), so the PNG is not decoded again for every block.
     """
     scale = image.dpi / 72.0
     x0 = max(0, int((bbox.x0 - padding_pt) * scale))
@@ -30,7 +30,7 @@ def crop(image: PageImage, bbox: BBox, padding_pt: float = 0.0, mask: list[BBox]
     x1 = min(image.width_px, round((bbox.x1 + padding_pt) * scale))
     y1 = min(image.height_px, round((bbox.y1 + padding_pt) * scale))
     if x1 <= x0 or y1 <= y0:
-        raise ValueError(f"prázdný výřez pro {bbox} na straně {image.page}")
+        raise ValueError(f"empty crop for {bbox} on page {image.page}")
     part = (decoded if decoded is not None else decode(image)).crop((x0, y0, x1, y1))
     if mask:
         part = _mask(part, image.dpi / 72.0, (x0, y0), bbox, mask)
@@ -52,14 +52,14 @@ def _mask(part: Image.Image, scale: float, origin: tuple[int, int], own: BBox, o
         x1, y1 = other.x1 * scale - ox, other.y1 * scale - oy
         if x1 <= 0 or y1 <= 0 or x0 >= part.width or y0 >= part.height:
             continue
-        # Zabílit jen pruhy souseda, které leží mimo vlastní blok (překryv s ním zůstává).
+        # White out only the strips of the neighbour that lie outside the block itself (the overlap stays).
         for rect in _subtract((x0, y0, x1, y1), own_px):
             draw.rectangle(rect, fill=white)
     return part
 
 
 def _subtract(r: tuple, keep: tuple) -> list[tuple]:
-    """Obdélník r bez obdélníku keep, jako až čtyři obdélníky."""
+    """Rectangle r minus rectangle keep, as up to four rectangles."""
     x0, y0, x1, y1 = r
     kx0, ky0, kx1, ky1 = keep
     if kx1 <= x0 or kx0 >= x1 or ky1 <= y0 or ky0 >= y1:

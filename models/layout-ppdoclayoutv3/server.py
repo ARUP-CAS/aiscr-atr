@@ -1,12 +1,12 @@
-"""Služba rozvržení: PP-DocLayoutV3 (Apache-2.0) přes transformers.
+"""Layout service: PP-DocLayoutV3 (Apache-2.0) via transformers.
 
-Rozhraní podle docs/model-services.md:
-  GET  /health   {"status": "ok"}, až je model načtený
-  GET  /info     model, revize, licence, třídy
+Interface per docs/model-services.md:
+  GET  /health   {"status": "ok"} once the model is loaded
+  GET  /info     model, revision, licence, labels
   POST /predict  {"image_png_base64": "..."} → {"blocks": [{label, bbox_px, confidence, order, polygon_px}]}
 
-Bloky jsou v pořadí čtení, které předpovídá model. Překrývající se detekce
-téže oblasti s různou třídou (IoU ≥ DEDUPE_IOU) se sloučí na tu s vyšší jistotou.
+Blocks are in the reading order predicted by the model. Overlapping detections of
+the same region with different labels (IoU ≥ DEDUPE_IOU) are merged into the more confident one.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def _load() -> None:
 @app.get("/health")
 def health() -> dict:
     if "model" not in _state:
-        raise HTTPException(503, "model se načítá")
+        raise HTTPException(503, "model is loading")
     return {"status": "ok"}
 
 
@@ -88,7 +88,7 @@ def predict(req: PredictRequest) -> dict:
             "bbox_px": [round(x0, 1), round(y0, 1), round(min(x1, image.width), 1),
                         round(min(y1, image.height), 1)],
             "confidence": round(float(score), 4),
-            "order": i,  # výsledky jsou seřazené podle pořadí čtení z modelu
+            "order": i,  # results are sorted by the model's reading order
             "polygon_px": polygon.tolist() if polygon is not None else None,
         })
     return {"width_px": image.width, "height_px": image.height, "blocks": dedupe(blocks, DEDUPE_IOU)}

@@ -1,11 +1,11 @@
-"""Registr adaptérů: jméno v konfiguraci → třída adaptéru.
+"""Adapter registry: name in the configuration → adapter class.
 
-Adaptér se registruje dekorátorem::
+An adapter registers itself with a decorator::
 
     @register("layout", "http")
     class HttpLayoutDetector: ...
 
-a konfigurace ho vybere::
+and the configuration selects it::
 
     layout:
       adapter: http
@@ -44,12 +44,12 @@ class RegistryError(LookupError):
 
 def register(port: str, name: str) -> Callable[[type], type]:
     if port not in _REGISTRY:
-        raise RegistryError(f"neznámý port {port!r}, známé: {', '.join(PORTS)}")
+        raise RegistryError(f"unknown port {port!r}, known: {', '.join(PORTS)}")
 
     def decorator(cls: type) -> type:
         existing = _REGISTRY[port].get(name)
         if existing is not None and existing is not cls:
-            raise RegistryError(f"adaptér {port}/{name} je už registrovaný ({existing.__qualname__})")
+            raise RegistryError(f"adapter {port}/{name} is already registered ({existing.__qualname__})")
         _REGISTRY[port][name] = cls
         return cls
 
@@ -65,13 +65,13 @@ def create(port: str, name: str, params: dict[str, Any] | None = None) -> Any:
         cls = _REGISTRY[port][name]
     except KeyError:
         raise RegistryError(
-            f"adaptér {port}/{name} není registrovaný; dostupné: {', '.join(available(port)) or 'žádné'}"
+            f"adapter {port}/{name} is not registered; available: {', '.join(available(port)) or 'none'}"
         ) from None
     return cls(**(params or {}))
 
 
 def load_builtin_adapters() -> None:
-    """Naimportuje všechny moduly v `atr.adapters`, aby se zaregistrovaly."""
+    """Imports all modules in `atr.adapters` so that they register themselves."""
     import atr.adapters as package
 
     for module in pkgutil.walk_packages(package.__path__, prefix=f"{package.__name__}."):

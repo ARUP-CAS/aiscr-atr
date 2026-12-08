@@ -1,4 +1,4 @@
-"""Načtení konfigurace potrubí a sestavení adaptérů podle ní."""
+"""Loading the pipeline configuration and building adapters from it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import yaml
 from atr import registry
 from atr.ports.types import BlockType
 
-# Porty, bez kterých potrubí neběží. Ostatní jsou nepovinné.
+# Ports the pipeline cannot run without. The others are optional.
 REQUIRED_PORTS = (
     "page_source",
     "renderer",
@@ -35,21 +35,21 @@ class AdapterSpec:
 @dataclass(frozen=True)
 class PipelineConfig:
     adapters: dict[str, AdapterSpec]
-    # typ bloku → jméno rozpoznávače (klíč v `recognizers`); typ bez záznamu se nerozpoznává
+    # block type → recognizer name (key in `recognizers`); a type without an entry is not recognized
     recognize: dict[BlockType, str]
     recognizers: dict[str, AdapterSpec]
     render_dpi: float = 200.0
-    # Strop pixelů vykreslené strany; velké formáty (A0) se vykreslí s nižším DPI.
+    # Pixel cap for a rendered page; large formats (A0) are rendered at a lower DPI.
     max_page_pixels: int = 40_000_000
     crop_padding_pt: float = 2.0
-    # Kolik bloků jedné strany se rozpoznává souběžně (služby modelů zvládají dávky).
+    # How many blocks of one page are recognized concurrently (model services handle batches).
     recognize_concurrency: int = 1
-    # Ve výřezu bloku zabílit části, které patří sousedním čitelným blokům.
+    # In the block crop, white out parts that belong to neighbouring readable blocks.
     mask_neighbours: bool = True
-    # Strana s textovou vrstvou jde na OCR, když text pokryje méně než tento podíl plochy
-    # čitelných bloků rozvržení (neúplná vrstva).
+    # A page with a text layer goes to OCR when the text covers less than this share of the area
+    # of readable layout blocks (incomplete layer).
     min_text_coverage: float = 0.6
-    # Před vydáním ověřit výstup schématem atr/docproc-json (atr/schema/).
+    # Validate the output against the atr/docproc-json schema (atr/schema/) before returning it.
     validate_output: bool = True
 
 
@@ -59,19 +59,19 @@ class ConfigError(ValueError):
 
 def _spec(raw: Any, where: str) -> AdapterSpec:
     if not isinstance(raw, dict) or "adapter" not in raw:
-        raise ConfigError(f"{where}: čekám slovník s klíčem 'adapter'")
+        raise ConfigError(f"{where}: expected a mapping with key 'adapter'")
     return AdapterSpec(adapter=str(raw["adapter"]), params=dict(raw.get("params") or {}))
 
 
 def parse(raw: dict[str, Any]) -> PipelineConfig:
     ports = raw.get("ports") or {}
-    # Rozpoznávače se konfigurují zvlášť v `recognizers`, mezi porty nepatří.
+    # Recognizers are configured separately in `recognizers`; they do not belong among the ports.
     unknown = set(ports) - (set(registry.PORTS) - {"recognizer"})
     if unknown:
-        raise ConfigError(f"neznámé porty v konfiguraci: {', '.join(sorted(unknown))}")
+        raise ConfigError(f"unknown ports in configuration: {', '.join(sorted(unknown))}")
     missing = [p for p in REQUIRED_PORTS if p not in ports]
     if missing:
-        raise ConfigError(f"chybí povinné porty: {', '.join(missing)}")
+        raise ConfigError(f"missing required ports: {', '.join(missing)}")
     adapters = {port: _spec(spec, f"ports.{port}") for port, spec in ports.items()}
 
     recognizers = {
@@ -82,9 +82,9 @@ def parse(raw: dict[str, Any]) -> PipelineConfig:
         try:
             block_type = BlockType(type_name)
         except ValueError:
-            raise ConfigError(f"recognize: neznámý typ bloku {type_name!r}") from None
+            raise ConfigError(f"recognize: unknown block type {type_name!r}") from None
         if recognizer not in recognizers:
-            raise ConfigError(f"recognize.{type_name}: rozpoznávač {recognizer!r} není v 'recognizers'")
+            raise ConfigError(f"recognize.{type_name}: recognizer {recognizer!r} is not in 'recognizers'")
         recognize[block_type] = recognizer
 
     pipeline = raw.get("pipeline") or {}
@@ -106,13 +106,13 @@ _ENV = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
 
 def _expand(text: str) -> str:
-    """${PROMENNA} a ${PROMENNA:-výchozí} z prostředí, aby adresy služeb šly měnit bez úpravy souboru."""
+    """${VARIABLE} and ${VARIABLE:-default} from the environment, so service URLs can be changed without editing the file."""
 
     def repl(m: re.Match) -> str:
         value = os.environ.get(m.group(1))
         if value is None:
             if m.group(2) is None:
-                raise ConfigError(f"proměnná prostředí {m.group(1)} není nastavená")
+                raise ConfigError(f"environment variable {m.group(1)} is not set")
             return m.group(2)
         return value
 
@@ -126,7 +126,7 @@ def load(path: str | Path) -> PipelineConfig:
 
 @dataclass
 class Components:
-    """Sestavené adaptéry podle konfigurace."""
+    """Adapters built according to the configuration."""
 
     adapters: dict[str, Any]
     recognizers: dict[str, Any]

@@ -1,10 +1,10 @@
-"""Příkazová řádka pro zkoušení komponent nad jedním souborem.
+"""Command line for trying out components on a single file.
 
-    python -m atr inspect dokument.pdf [--render-dir out/] [--dpi 150]
-        geometrie stran, textová vrstva, verdikt a trasa (bez modelů)
+    python -m atr inspect document.pdf [--render-dir out/] [--dpi 150]
+        page geometry, text layer, verdict and route (no models)
 
-    python -m atr convert dokument.pdf [--config config/pipeline.yaml] [--forced 3=needs_atr ...]
-        celé potrubí podle konfigurace (potřebuje běžící kontejnery modelů)
+    python -m atr convert document.pdf [--config config/pipeline.yaml] [--forced 3=needs_atr ...]
+        the full pipeline according to the configuration (needs running model containers)
 """
 
 from __future__ import annotations
@@ -42,11 +42,11 @@ def inspect(args: argparse.Namespace) -> int:
             verdict = judge.judge(layer, g)
             decision = router.decide(g, verdict, document.forced_pages.get(g.number),
                                      None)
-            print(f"strana {g.number}: {g.width:.1f} × {g.height:.1f} pt, otočení {g.rotation}°, "
-                  f"UserUnit {g.user_unit}" + (f", obrázek {g.source_pixels} px" if g.source_pixels else ""))
-            print(f"  textová vrstva: {len(layer.lines)} řádků, {len(layer.words)} slov, "
-                  f"nemapovaných znaků {layer.unmapped_chars}")
-            print(f"  verdikt: {verdict.verdict.value} ({verdict.reason}); trasa: {decision.route.value}")
+            print(f"page {g.number}: {g.width:.1f} × {g.height:.1f} pt, rotation {g.rotation}°, "
+                  f"UserUnit {g.user_unit}" + (f", image {g.source_pixels} px" if g.source_pixels else ""))
+            print(f"  text layer: {len(layer.lines)} lines, {len(layer.words)} words, "
+                  f"unmapped chars {layer.unmapped_chars}")
+            print(f"  verdict: {verdict.verdict.value} ({verdict.reason}); route: {decision.route.value}")
             for line in layer.lines[: args.lines]:
                 b = line.bbox
                 print(f"    [{b.x0:6.1f} {b.y0:6.1f} {b.x1:6.1f} {b.y1:6.1f}] {line.text[:90]}")
@@ -70,11 +70,11 @@ def convert(args: argparse.Namespace) -> int:
         print(json.dumps({"reason": exc.reason, "detail": exc.detail, "pages": exc.pages}), file=sys.stderr)
         return 2
     if args.pretty:
-        # Čitelný výpis; otisk v paradatech platí pro kanonickou podobu, ne pro tento výpis.
+        # Human-readable output; the fingerprint in the paradata applies to the canonical form, not to this output.
         json.dump(out, sys.stdout, ensure_ascii=False, indent=1)
         print()
     else:
-        # Přesně ty bajty, ke kterým patří SHA-512 a contentSize v paradatech.
+        # Exactly the bytes that the SHA-512 and contentSize in the paradata refer to.
         sys.stdout.buffer.write(canonical_json(out))
         sys.stdout.buffer.flush()
     if args.paradata:
@@ -87,21 +87,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m atr")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("inspect", help="geometrie, textová vrstva a trasa stran bez modelů")
+    p = sub.add_parser("inspect", help="page geometry, text layer and route without models")
     p.add_argument("file")
-    p.add_argument("--forced", nargs="*", help="vynucené strany, např. 3=needs_atr")
-    p.add_argument("--lines", type=int, default=5, help="kolik řádků textové vrstvy vypsat")
-    p.add_argument("--render-dir", help="uložit vykreslené strany jako PNG")
+    p.add_argument("--forced", nargs="*", help="forced pages, e.g. 3=needs_atr")
+    p.add_argument("--lines", type=int, default=5, help="how many text layer lines to print")
+    p.add_argument("--render-dir", help="save rendered pages as PNG")
     p.add_argument("--dpi", type=float, default=150)
     p.set_defaults(func=inspect)
 
-    p = sub.add_parser("convert", help="celé potrubí podle konfigurace")
+    p = sub.add_parser("convert", help="the full pipeline according to the configuration")
     p.add_argument("file")
     p.add_argument("--config", default="config/pipeline.yaml")
     p.add_argument("--forced", nargs="*")
-    p.add_argument("--paradata", help="uložit paradata do souboru (JSON-LD)")
+    p.add_argument("--paradata", help="save paradata to a file (JSON-LD)")
     p.add_argument("--pretty", action="store_true",
-                   help="odsazený výpis pro čtení (neodpovídá otisku v paradatech)")
+                   help="indented output for reading (does not match the fingerprint in the paradata)")
     p.set_defaults(func=convert)
 
     args = parser.parse_args(argv)

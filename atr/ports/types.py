@@ -1,9 +1,9 @@
-"""Datové typy, které si předávají porty potrubí.
+"""Data types passed between the pipeline ports.
 
-Souřadnice: všechny polohy jsou v bodech (1/72 palce × UserUnit) na zobrazené
-straně, tj. v CropBox po uplatnění /Rotate, s počátkem vlevo nahoře
-(definice z aiscr-docs-pipeline#17, bod 10). Adaptéry, které pracují v pixelech
-nebo v jiném rámu, převádějí na tento rám samy, potrubí jiný rám nezná.
+Coordinates: all positions are in points (1/72 inch × UserUnit) on the displayed
+page, i.e. in the CropBox after applying /Rotate, with the origin at the top left
+(definition from aiscr-docs-pipeline#17, item 10). Adapters that work in pixels
+or in another frame convert to this frame themselves; the pipeline knows no other frame.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from enum import StrEnum
 
 @dataclass(frozen=True)
 class BBox:
-    """Obdélník v bodech na zobrazené straně, počátek vlevo nahoře."""
+    """Rectangle in points on the displayed page, origin at the top left."""
 
     x0: float
     y0: float
@@ -23,7 +23,7 @@ class BBox:
 
     def __post_init__(self) -> None:
         if self.x1 < self.x0 or self.y1 < self.y0:
-            raise ValueError(f"neplatný bbox: {self}")
+            raise ValueError(f"invalid bbox: {self}")
 
     @property
     def width(self) -> float:
@@ -43,40 +43,40 @@ class BBox:
         return w * h if w > 0 and h > 0 else 0.0
 
 
-# --- Vstup ---------------------------------------------------------------
+# --- Input ----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class DocumentInput:
-    """Dokument, jak ho předává orchestrace."""
+    """The document as passed in by the orchestration."""
 
     data: bytes
     filename: str
     mime_type: str | None = None
     sha512: str | None = None
-    # Čísla stran (od 1), které digital-convert označil k ATR, s důvodem.
+    # Page numbers (from 1) that digital-convert flagged for ATR, with the reason.
     forced_pages: dict[int, str] = field(default_factory=dict)
 
 
-# --- Strany ----------------------------------------------------------------
+# --- Pages ----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class PageGeometry:
-    """Geometrie strany originálu, jediný zdroj souřadnic pro celé potrubí."""
+    """Geometry of the original page, the single source of coordinates for the whole pipeline."""
 
-    number: int  # od 1
-    width: float  # body, zobrazená strana (po /Rotate)
+    number: int  # from 1
+    width: float  # points, displayed page (after /Rotate)
     height: float
-    rotation: int  # /Rotate ve stupních po směru hodin: 0, 90, 180, 270
+    rotation: int  # /Rotate in degrees clockwise: 0, 90, 180, 270
     user_unit: float = 1.0
-    # Rozměry originálu v pixelech, pokud je vstupem obrázek.
+    # Size of the original in pixels, if the input is an image.
     source_pixels: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
 class PageImage:
-    """Vykreslená strana."""
+    """A rendered page."""
 
     page: int
     dpi: float
@@ -89,7 +89,7 @@ class PageImage:
         return 72.0 / self.dpi
 
 
-# --- Textová vrstva -------------------------------------------------------
+# --- Text layer -----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -109,11 +109,11 @@ class Line:
 class TextLayer:
     page: int
     lines: tuple[Line, ...]
-    # Znaky, které čtečka nedokázala převést na Unicode (vadné mapování písma).
+    # Characters the reader could not convert to Unicode (broken font mapping).
     unmapped_chars: int = 0
-    # Znaky s neviditelným vykreslením (PDF režim 3): typicky OCR vrstva pod skenem.
+    # Characters with invisible rendering (PDF mode 3): typically an OCR layer under a scan.
     invisible_chars: int = 0
-    # Podíl plochy strany pokrytý rastrovými obrázky (0–1).
+    # Share of the page area covered by raster images (0–1).
     image_coverage: float = 0.0
 
     @property
@@ -126,13 +126,13 @@ class TextLayer:
 
 
 class TextLayerVerdict(StrEnum):
-    """Verdikt textové vrstvy (kontrakt #17, bod 13)."""
+    """Text layer verdict (contract #17, item 13)."""
 
-    DIGITAL = "digital"  # použitelná
-    GARBLED = "garbled"  # vadná (nečitelné znaky, chybné mapování)
-    OCR = "ocr"  # starší OCR vrstva, nevěříme jí
-    NONE = "none"  # žádná
-    BLANK = "blank"  # strana bez obsahu
+    DIGITAL = "digital"  # usable
+    GARBLED = "garbled"  # broken (unreadable characters, wrong mapping)
+    OCR = "ocr"  # older OCR layer, not trusted
+    NONE = "none"  # none
+    BLANK = "blank"  # page without content
 
 
 @dataclass(frozen=True)
@@ -142,7 +142,7 @@ class TextLayerJudgement:
     score: float | None = None
 
 
-# --- Klasifikace a směrování ---------------------------------------------
+# --- Classification and routing -------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -152,10 +152,10 @@ class PageClass:
 
 
 class Route(StrEnum):
-    DIGITAL = "digital"  # text z textové vrstvy
-    OCR = "ocr"  # text z rozpoznání bloků
-    FORCED = "forced"  # rozpoznání vynucené volajícím
-    EMPTY = "empty"  # prázdná strana
+    DIGITAL = "digital"  # text from the text layer
+    OCR = "ocr"  # text from block recognition
+    FORCED = "forced"  # recognition forced by the caller
+    EMPTY = "empty"  # empty page
 
 
 @dataclass(frozen=True)
@@ -165,11 +165,11 @@ class RouteDecision:
     reason: str
 
 
-# --- Rozvržení a bloky -----------------------------------------------------
+# --- Layout and blocks ----------------------------------------------------
 
 
 class BlockType(StrEnum):
-    """Typy bloků, na které adaptéry rozvržení mapují třídy svých modelů."""
+    """Block types to which layout adapters map the classes of their models."""
 
     TEXT = "text"
     TITLE = "title"
@@ -186,13 +186,13 @@ class BlockType(StrEnum):
     OTHER = "other"
 
 
-# Typy bloků, které nenesou text z textové vrstvy a s ostatními se nedělí o plochu:
-# obrázky a ruční písmo (to se zatím jen označuje, nečte).
+# Block types that carry no text from the text layer and do not share area with others:
+# pictures and handwriting (for now handwriting is only marked, not read).
 NON_TEXT_TYPES = frozenset({BlockType.FIGURE, BlockType.HANDWRITING})
 
 
 class PositionAccuracy(StrEnum):
-    """Přesnost polohy řádku (kontrakt #17, bod 13)."""
+    """Line position accuracy (contract #17, item 13)."""
 
     MEASURED = "measured"
     DERIVED = "derived"
@@ -201,13 +201,13 @@ class PositionAccuracy(StrEnum):
 
 @dataclass(frozen=True)
 class LayoutBlock:
-    """Blok z detekce rozvržení, ještě bez textu."""
+    """A block from layout detection, still without text."""
 
     type: BlockType
     bbox: BBox
     confidence: float
-    order: int | None = None  # pořadí čtení, pokud ho model dává
-    source_label: str | None = None  # původní třída modelu
+    order: int | None = None  # reading order, if the model provides it
+    source_label: str | None = None  # original model class
 
 
 @dataclass(frozen=True)
@@ -219,7 +219,7 @@ class BlockLine:
 
 @dataclass(frozen=True)
 class RecognizedContent:
-    """Výsledek rozpoznání jednoho bloku."""
+    """Recognition result for a single block."""
 
     text: str
     format: str = "text"  # text | html | markdown | latex
@@ -228,7 +228,7 @@ class RecognizedContent:
 
 @dataclass
 class Block:
-    """Blok výstupu: rozvržení + text z textové vrstvy nebo z rozpoznání."""
+    """Output block: layout + text from the text layer or from recognition."""
 
     type: BlockType
     bbox: BBox
@@ -258,13 +258,13 @@ class DocumentResult:
     document: DocumentInput
     pages: list[PageResult]
     components: list[ComponentInfo]
-    started_at: str | None = None  # ISO 8601, UTC; pro paradata
+    started_at: str | None = None  # ISO 8601, UTC; for the paradata
     finished_at: str | None = None
     # Limits that changed the result, e.g. {"limit": "max_page_pixels", "pages": [3]} (aiscr-docs-pipeline#1, item 8).
     limits_applied: list[dict] = field(default_factory=list)
 
 
-# --- Popis komponent pro paradata ------------------------------------------
+# --- Component description for the paradata -------------------------------
 
 
 @dataclass(frozen=True)

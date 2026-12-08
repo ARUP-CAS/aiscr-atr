@@ -1,6 +1,6 @@
-"""HTTP rozhraní služby: /convert, /info, /health.
+"""HTTP interface of the service: /convert, /info, /health.
 
-Chybový model jako ostatní služby ATRIUM: {"status", "reason", "detail"}.
+Error model as in the other ATRIUM services: {"status", "reason", "detail"}.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ from atr.ports.types import DocumentInput
 
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
-    # Konfiguraci a modely v procesu (jazyk) načíst při startu, ne při prvním požadavku:
-    # chybná konfigurace službu nespustí a první /convert neblokuje /health.
+    # Load the configuration and in-process models (language) at startup, not on the first request:
+    # a broken configuration prevents the service from starting and the first /convert does not block /health.
     await run_in_threadpool(get_pipeline)
     yield
 
@@ -36,11 +36,11 @@ app = FastAPI(
     lifespan=_lifespan,
     version=__version__,
     description=(
-        "Otevřená služba ATR: z dokumentu (PDF, sken, obrázek) vytvoří `atr/docproc-json` "
-        "(rozvržení, bloky s typem, polohou, pořadím čtení a textem; routing každé strany). "
-        "Chyby mají tvar `{status, reason, detail}`: 400 neplatný požadavek, 413 příliš velký soubor, "
-        "422 nečitelný vstup nebo trvalé selhání zpracování (`all_engines_failed`, `layout_rejected`; "
-        "opakování nepomůže), 503 dočasně nedostupná služba modelu (zopakovat), 500 neplatný výstup."
+        "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` "
+        "(layout, blocks with type, position, reading order and text; routing of every page). "
+        "Errors have the shape `{status, reason, detail}`: 400 invalid request, 413 file too large, "
+        "422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`; "
+        "retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output."
     ),
     license_info={"name": "MIT"},
 )
@@ -75,7 +75,7 @@ def openapi_bytes() -> bytes:
 
 
 async def _read_limited(file: UploadFile) -> bytes | None:
-    """Přečte nahraný soubor po částech; None, když překročí ATR_MAX_UPLOAD_MB."""
+    """Reads the uploaded file in chunks; None when it exceeds ATR_MAX_UPLOAD_MB."""
     limit = MAX_UPLOAD_MB * 1024 * 1024
     chunks, size = [], 0
     while chunk := await file.read(1024 * 1024):
@@ -128,9 +128,9 @@ def info() -> dict:
 @app.post("/convert")
 async def convert(
     file: UploadFile = File(...),
-    forced_pages: str = Form("{}", description='JSON {"číslo strany": "důvod"}'),
+    forced_pages: str = Form("{}", description='JSON {"page number": "reason"}'),
     sha512: str | None = Form(None),
-    paradata: bool = Form(False, description="vrátit {docproc, paradata} místo samotného výstupu"),
+    paradata: bool = Form(False, description="return {docproc, paradata} instead of the output alone"),
 ) -> Response:
     try:
         forced = {int(k): str(v) for k, v in json.loads(forced_pages).items()}
@@ -138,13 +138,13 @@ async def convert(
         return _error(400, "invalid_forced_pages", str(exc))
 
     try:
-        # Potrubí je synchronní (PDFium, blokující HTTP): běží ve vlákně, aby služba
-        # dál odpovídala na /health a /info. Souběžné převody omezuje semafor; soubor
-        # se do paměti čte až s volným místem (do té doby leží v dočasném souboru).
+        # The pipeline is synchronous (PDFium, blocking HTTP): it runs in a thread so the service
+        # keeps answering /health and /info. Concurrent conversions are limited by the slot counter;
+        # the file is read into memory only once a slot is free (until then it stays in a temporary file).
         async with _slot():
             data = await _read_limited(file)
             if data is None:
-                return _error(413, "payload_too_large", f"soubor je větší než {MAX_UPLOAD_MB} MB")
+                return _error(413, "payload_too_large", f"file is larger than {MAX_UPLOAD_MB} MB")
             document = DocumentInput(
                 data=data,
                 filename=file.filename or "document",
@@ -155,7 +155,7 @@ async def convert(
             del data
             output, para = await run_in_threadpool(get_pipeline().run_with_paradata, document)
         if paradata:
-            # docproc jako kanonické bajty, aby seděl otisk SHA-512 v paradatech
+            # docproc as canonical bytes so the SHA-512 fingerprint in the paradata matches
             body = b'{"docproc":' + canonical_json(output) + b',"paradata":' + canonical_json(para) + b"}"
         else:
             body = canonical_json(output)

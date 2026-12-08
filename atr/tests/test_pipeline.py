@@ -1,4 +1,4 @@
-"""Testy toku potrubí s adaptéry `fake` (bez PDF, bez GPU)."""
+"""Pipeline flow tests with `fake` adapters (no PDF, no GPU)."""
 
 from __future__ import annotations
 
@@ -18,11 +18,11 @@ DOC = {
     "pages": [
         # 1: born-digital
         {"text_lines": [{"text": DIGITAL_TEXT, "bbox": [72, 100, 520, 115]}]},
-        # 2: sken (bez textové vrstvy)
+        # 2: scan (no text layer)
         {},
-        # 3: prázdná
+        # 3: blank
         {},
-        # 4: vadná textová vrstva
+        # 4: broken text layer
         {"text_lines": [{"text": "��� �� x ���� ���",
                          "bbox": [72, 100, 520, 115]}]},
     ]
@@ -97,7 +97,7 @@ def test_scanned_page_is_recognized_per_block_by_type():
     assert blocks[0]["content"] == "rozpoznaný text"
     assert blocks[0]["lines"][0]["bbox_precision"] == "derived"
     assert blocks[1]["content"] == "<table></table>"
-    assert blocks[2]["content"] == ""  # obrázek se nerozpoznává
+    assert blocks[2]["content"] == ""  # figures are not recognized
     assert pipeline.c.recognizers["table"].calls == [(2, pipeline.c.recognizers["table"].calls[0][1])]
 
 
@@ -180,7 +180,7 @@ def test_document_language_from_blocks():
 
 
 def test_incomplete_text_layer_goes_to_ocr():
-    """Text jen v jednom ze dvou stejně velkých textových bloků → pokrytí 0,5 → OCR."""
+    """Text in only one of two equally sized text blocks → coverage 0.5 → OCR."""
     spec = {"pages": [{"text_lines": [{"text": DIGITAL_TEXT, "bbox": [72, 100, 520, 115]}]}]}
     raw = {
         "ports": {
