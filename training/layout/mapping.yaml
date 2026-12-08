@@ -1,0 +1,111 @@
+# Mapping of SegmOnto zones (LADaS, AMČR annotations in eScriptorium) → PP-DocLayoutV3 classes + handwriting.
+#
+# The target label set is that of PP-DocLayoutV3 (25 classes, same order as in PaddleX), with
+# the `handwriting` class appended (handwritten additions and notes).
+#
+# Values:
+#   <class>        the region is mapped to this class
+#   drop           the region is dropped (not page content, or lies inside another region)
+#   rule:<name>    the class is decided by a rule in build_dataset.py (described at the rule)
+#
+# Decisions open for review are marked "REVIEW".
+
+classes:
+  - abstract
+  - algorithm
+  - aside_text
+  - chart
+  - content
+  - display_formula
+  - doc_title
+  - figure_title
+  - footer
+  - footer_image
+  - footnote
+  - formula_number
+  - header
+  - header_image
+  - image
+  - inline_formula
+  - number
+  - paragraph_title
+  - reference
+  - reference_content
+  - seal
+  - table
+  - text
+  - vertical_text
+  - vision_footnote
+  - handwriting          # new class
+
+zones:
+  # --- main text ---
+  MainZone-P: text
+  MainZone-P-Continued: text
+  MainZone-PStructured: text
+  MainZone-PStyled: text
+  MainZone-Entry: text            # catalogue entry
+  MainZone-Entry-Continued: text
+  MainZone-Sp: text               # speech in a play
+  MainZone-Sp-Continued: text
+  MainZone-Lg: text               # verse
+  MainZone-Lg-Continued: text
+  MainZone-List: text
+  MainZone-List-Continued: text
+  MainZone-Item: text
+  MainZone-Other: text
+  MainZone-Ab: text               # REVIEW: untyped paragraph in AMČR annotations
+  MainZone-Address: text
+  MainZone-Signed: text
+  MainZone-Signature: text
+  MainZone-Dateline: text
+  MainZone-Date: text
+  MainZone-Head: paragraph_title
+  MainZone-HeadStructured: paragraph_title
+  TitlePageZone: doc_title        # REVIEW: whole title page; V3 only knows the document title
+  TitlePageZone-Index: text
+
+  # --- headers, footers, numbering ---
+  RunningTitleZone: header
+  NumberingZone: number
+  QuireMarksZone: footer          # quire mark at the bottom of the page
+
+  # --- margins and handwriting ---
+  MarginTextZone-Notes: rule:notes          # at the bottom across the page width → footnote, otherwise aside_text
+  MarginTextZone-Notes-Continued: rule:notes
+  MarginTextZone-PStructured: aside_text
+  MarginTextZone-PStyled: aside_text
+  MarginTextZone-Ab: aside_text
+  MarginTextZone-ManuscriptAddendum: handwriting
+
+  # --- images, tables, formulas, stamps ---
+  GraphicZone: image
+  GraphicZone-Decoration: image
+  GraphicZone-Part: image
+  FigureZone: image
+  AdvertisementZone: image
+  GraphicZone-Head: figure_title
+  GraphicZone-FigDesc: figure_title
+  FigureZone-Head: figure_title
+  FigureZone-FigDesc: figure_title
+  GraphicZone-TextualContent: drop          # text inside an image, read with the image
+  GraphicZone-Maths: display_formula
+  TableZone: table
+  TableZone-Continued: table
+  TableZone-Head: figure_title              # table title
+  StampZone: seal
+  StampZone-Sticker: seal
+
+  # --- forms (V3 has no form class; the model currently reads them as tables) ---
+  MainZone-Form: table                      # REVIEW
+  FormZone: table                           # REVIEW
+  FormZone-Head: drop                       # lies inside FormZone
+  FormZone-Part: drop
+  FormZone-Field: drop
+
+  # --- non-content ---
+  DropCapitalZone: drop                     # a drop capital is part of the paragraph
+  DigitizationArtefactZone: drop            # fingers, rulers, scan borders
+  DamageZone: drop
+  Undefined: drop
+  Orphan: drop

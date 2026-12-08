@@ -1,0 +1,184 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "aiscr-atr",
+  "description": "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` (layout, blocks with type, position, reading order and text; routing of every page). Errors have the shape `{status, reason, detail}`: 400 invalid request, 413 file too large, 422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`; retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output.",
+  "license": {
+   "name": "MIT"
+  },
+  "version": "0.1.0.dev0"
+ },
+ "paths": {
+  "/health": {
+   "get": {
+    "summary": "Health",
+    "operationId": "health_health_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Health Health Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/info": {
+   "get": {
+    "summary": "Info",
+    "operationId": "info_info_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "type": "object",
+         "title": "Response Info Info Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/convert": {
+   "post": {
+    "summary": "Convert",
+    "operationId": "convert_convert_post",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_convert_convert_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Body_convert_convert_post": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "format": "binary",
+      "contentMediaType": "application/octet-stream",
+      "title": "File"
+     },
+     "forced_pages": {
+      "type": "string",
+      "title": "Forced Pages",
+      "description": "JSON {\"page number\": \"reason\"}",
+      "default": "{}"
+     },
+     "sha512": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sha512"
+     },
+     "paradata": {
+      "type": "boolean",
+      "title": "Paradata",
+      "description": "return {docproc, paradata} instead of the output alone",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "file"
+    ],
+    "title": "Body_convert_convert_post"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   }
+  }
+ }
+}

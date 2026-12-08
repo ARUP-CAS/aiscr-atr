@@ -1,0 +1,117 @@
+# Which adapter sits on which port. Replacing a model or library = a change here;
+# the pipeline flow (atr/pipeline) does not change.
+
+pipeline:
+  render_dpi: 200
+  max_page_pixels: 40000000   # large formats are rendered at a lower DPI
+  crop_padding_pt: 2
+  min_text_coverage: 0.6    # incomplete text layer (less text than blocks) → page goes to OCR
+  validate_output: true     # validate output against atr/schema/docproc.schema.json
+  mask_neighbours: true      # white out parts of neighbouring blocks in the crop
+  recognize_concurrency: 4   # concurrent blocks of one page; llama.cpp: same as --parallel
+
+ports:
+  page_source:
+    adapter: pdfium
+    params: {default_image_dpi: 300}   # DPI of an image without a value in its metadata
+  renderer: {adapter: pdfium}
+  text_layer: {adapter: pdfium}
+
+  text_layer_judge:
+    adapter: rules
+    # older OCR layer → ocr; broken or poor-quality text → garbled; both go to OCR
+    params: {min_chars: 80, max_bad_char_ratio: 0.05, ocr_invisible_ratio: 0.8, ocr_image_coverage: 0.5,
+             max_mojibake_ratio: 0.02, max_single_letter_ratio: 0.35, max_long_word_ratio: 0.08,
+             max_implausible_ratio: 0.25, max_symbol_ratio: 0.2}
+
+  router: {adapter: rules}
+
+  layout:
+    adapter: http
+    params:
+      url: ${LAYOUT_URL:-http://layout:8000}
+      min_confidence: 0.3
+      # PP-DocLayoutV3 class (see GET /info of the layout service) → block type in the output
+      label_map:
+        text: text
+        content: text
+        abstract: text
+        aside_text: text
+        algorithm: text
+        reference: text
+        reference_content: text
+        paragraph_title: heading
+        doc_title: title
+        figure_title: caption
+        header: header
+        footer: footer
+        number: footer
+        footnote: footnote
+        vision_footnote: footnote
+        table: table
+        image: figure
+        chart: figure
+        seal: figure
+        formula: formula
+        formula_number: formula
+        # names only the fine-tuned model has (the original model merges them)
+        header_image: figure
+        footer_image: figure
+        display_formula: formula
+        inline_formula: formula
+        vertical_text: text
+        handwriting: handwriting
+
+  # generic resolution of overlaps between blocks (no rules for specific documents)
+  layout_refiner:
+    adapter: overlaps
+    params: {contained: 0.85, merge: 0.25}
+
+  # reading order: model (from PP-DocLayoutV3) | xycut
+  reading_order: {adapter: model}
+
+  text_assigner:
+    adapter: overlap
+    params: {min_overlap: 0.5}
+
+  assembler: {adapter: docproc}
+
+  # language of blocks and of the document (lingua-py, Apache-2.0, offline)
+  language:
+    adapter: lingua
+    params: {languages: [cs, sk, de, en, la, pl, fr], min_confidence: 0.5}
+
+
+# Block recognizers. One recognizer = one model and one task.
+recognizers:
+  paddle-text:
+    adapter: openai
+    params: {url: ${OCR_TEXT_URL:-http://ocr-text:8000/v1}, model: PaddlePaddle/PaddleOCR-VL-1.6, prompt: "OCR:", licence: Apache-2.0}
+  paddle-table:
+    adapter: openai
+    params: {url: ${OCR_TEXT_URL:-http://ocr-text:8000/v1}, model: PaddlePaddle/PaddleOCR-VL-1.6, prompt: "Table Recognition:",
+             output_format: html, licence: Apache-2.0}
+  paddle-formula:
+    adapter: openai
+    params: {url: ${OCR_TEXT_URL:-http://ocr-text:8000/v1}, model: PaddlePaddle/PaddleOCR-VL-1.6, prompt: "Formula Recognition:",
+             output_format: latex, licence: Apache-2.0}
+  # Second model (compose profile `alt` or `vulkan-alt`); used only where `recognize` sends it.
+  glm-text:
+    adapter: openai
+    params: {url: "${OCR_ALT_URL:-http://ocr-alt:8000/v1}", model: zai-org/GLM-OCR, prompt: "Text Recognition:", licence: MIT}
+
+# Block type → recognizer. A type not listed here is not recognized and appears in the output
+# only with its position and type: pictures (figure) and handwriting (handwriting). No model
+# reads handwriting reliably yet, so it is only marked; once one does, adding a line here is enough.
+recognize:
+  text: paddle-text
+  title: paddle-text
+  heading: paddle-text
+  list_item: paddle-text
+  caption: paddle-text
+  header: paddle-text
+  footer: paddle-text
+  footnote: paddle-text
+  other: paddle-text
+  table: paddle-table
+  formula: paddle-formula

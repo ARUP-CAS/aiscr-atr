@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fonts for test samples (Czech)
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+      - name: Install from uv.lock
+        run: |
+          pip install uv==0.11.25
+          uv sync --frozen --extra dev
+      - name: Lint
+        run: uv run --frozen ruff check atr samples scripts training models
+      - name: Tests
+        run: uv run --frozen pytest -q
+      - name: OpenAPI matches the code
+        run: uv run --frozen python scripts/export_openapi.py --check
+      - name: docker compose is valid
+        run: docker compose config -q
