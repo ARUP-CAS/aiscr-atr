@@ -103,6 +103,10 @@ class Line:
     text: str
     bbox: BBox
     words: tuple[Word, ...] = ()
+    # The way the text runs on the displayed page, a unit vector (x right, y down): (1, 0) left to right,
+    # (-1, 0) on a page turned 180°, (0, 1) and (0, -1) at 90° and 270°. None when not known (images,
+    # a line of one character): the words are then read left to right.
+    direction: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)

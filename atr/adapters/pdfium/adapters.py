@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import io
+import math
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -76,7 +77,9 @@ class PdfiumTextLayerReader:
 
     Lines are separated by PDFium (generated line breaks), words by spaces. A word's
     position is the union of loose character boxes (font height, not glyph height),
-    so adjacent lines have continuous height.
+    so adjacent lines have continuous height. A line's direction is the way its
+    characters progress on the displayed page (PDFium returns them in reading order),
+    so its words can be read in order on a rotated page too (ufal/atrium-project#84).
     """
 
     def read(self, doc: PdfDocument | ImageDocument, page: int) -> TextLayer:
@@ -98,6 +101,7 @@ class PdfiumTextLayerReader:
         invisible = 0
         page_w, page_h = p.width_raw * p.user_unit, p.height_raw * p.user_unit
         render_mode: dict[int, int] = {}  # text object address → render mode
+        ends: list[tuple[float, float]] = []  # centres of the line's first and latest character
 
         def flush_word() -> None:
             if chars:
@@ -112,8 +116,9 @@ class PdfiumTextLayerReader:
             if words:
                 box = BBox(min(w.bbox.x0 for w in words), min(w.bbox.y0 for w in words),
                            max(w.bbox.x1 for w in words), max(w.bbox.y1 for w in words))
-                lines.append(Line(" ".join(w.text for w in words), box, tuple(words)))
+                lines.append(Line(" ".join(w.text for w in words), box, tuple(words), _direction(ends)))
                 words.clear()
+            ends.clear()
 
         for i in range(textpage.count_chars()):
             code = pdfium_c.FPDFText_GetUnicode(textpage, i)
@@ -146,11 +151,27 @@ class PdfiumTextLayerReader:
                 flush_word()
                 continue
             chars.append((ch, BBox(x0, y0, x1, y1)))
+            centre = ((x0 + x1) / 2, (y0 + y1) / 2)
+            if ends:
+                ends[1:] = [centre]  # the latest character
+            else:
+                ends.append(centre)  # the first character
         flush_line()
         return TextLayer(page, tuple(lines), unmapped, invisible, _image_coverage(p))
 
     def info(self) -> ComponentInfo:
         return ComponentInfo("text_layer", "pdfium", _VERSION, {}, "BSD-3-Clause")
+
+
+def _direction(ends: list[tuple[float, float]]) -> tuple[float, float] | None:
+    """Unit vector from the line's first character to its last one; None for a line too short to tell."""
+    if len(ends) < 2:
+        return None
+    dx, dy = ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]
+    length = math.hypot(dx, dy)
+    if length < 1.0:
+        return None
+    return (round(dx / length, 4), round(dy / length, 4))
 
 
 def _image_coverage(p) -> float:
