@@ -191,3 +191,52 @@ def test_text_layer_verdicts(samples, name):
         doc.close()
     want = expected[name].get("verdict") or {"scan": "none"}.get(name, "digital")
     assert verdict.verdict.value == want, verdict.reason
+
+
+# A page turned by /Rotate reads like the upright one (ufal/atrium-project#84): the same words in the same order.
+UPRIGHT = {"rotated_90": "born_digital", "rotated_180": "born_digital", "rotated_270": "born_digital",
+           "cropped_rotated_90": "cropped", "user_unit_2": "born_digital"}
+DIRECTION = {"born_digital": (1, 0), "rotated_90": (0, 1), "rotated_180": (-1, 0), "rotated_270": (0, -1)}
+
+
+def _page_text(root: Path, name: str) -> str:
+    """The text of the sample's one page, read into a block that covers the page."""
+    path = root / f"{name}.pdf"
+    doc = _open(path)
+    g = doc.pages[0]
+    doc.close()
+    raw = {
+        "ports": {
+            "page_source": {"adapter": "pdfium"}, "renderer": {"adapter": "pdfium"},
+            "text_layer": {"adapter": "pdfium"}, "text_layer_judge": {"adapter": "rules"},
+            "router": {"adapter": "rules"},
+            "layout": {"adapter": "fake", "params": {"blocks_by_page": {
+                1: [{"type": "text", "bbox": [0, 0, g.width, g.height], "order": 0}]}}},
+            "text_assigner": {"adapter": "overlap"}, "assembler": {"adapter": "docproc"},
+        },
+        "recognizers": {"text": {"adapter": "fake"}},
+        "recognize": {"text": "text"},
+        "pipeline": {"render_dpi": 72},
+    }
+    cfg = config.parse(raw)
+    out = Pipeline(cfg, config.build(cfg)).run(DocumentInput(path.read_bytes(), path.name))
+    (block,) = out["pages"][0]["blocks"]
+    return block["content"]
+
+
+@pytest.mark.parametrize("name", sorted(UPRIGHT))
+def test_a_rotated_page_reads_like_the_upright_one(samples, name):
+    root, _ = samples
+    assert _page_text(root, name) == _page_text(root, UPRIGHT[name])
+
+
+@pytest.mark.parametrize("name", sorted(DIRECTION))
+def test_lines_know_which_way_their_text_runs(samples, name):
+    root, _ = samples
+    doc = _open(root / f"{name}.pdf")
+    try:
+        layer = PdfiumTextLayerReader().read(doc, 1)
+    finally:
+        doc.close()
+    multi = [line for line in layer.lines if len(line.words) > 1]
+    assert multi and all(line.direction == pytest.approx(DIRECTION[name], abs=0.01) for line in multi)

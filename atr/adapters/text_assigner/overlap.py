@@ -27,6 +27,10 @@ class OverlapTextAssigner:
     """A word belongs to the block it overlaps most, provided the overlap covers at least
     `min_overlap` of the word's area. Words outside blocks end up in supplementary
     per-line text blocks so that no text is lost.
+
+    A line's words are read along the line's direction, so a page turned 180° or 270° keeps
+    its word order (ufal/atrium-project#84). A block's lines keep PDFium's order where the text
+    runs left to right; elsewhere they follow each other across the text direction.
     """
 
     def __init__(self, min_overlap: float = 0.5) -> None:
@@ -52,7 +56,7 @@ class OverlapTextAssigner:
 
         out: list[Block] = []
         for i, block in enumerate(blocks):
-            lines = _group_lines(assigned[i])
+            lines = _group_lines(assigned[i], layer.lines)
             out.append(
                 Block(
                     type=block.type,
@@ -65,7 +69,7 @@ class OverlapTextAssigner:
             )
         for line_idx in sorted(orphans):
             words = orphans[line_idx]
-            line = _line(words)
+            line = _line(words, layer.lines[line_idx].direction)
             out.append(
                 Block(
                     type=BlockType.TEXT,
@@ -82,20 +86,44 @@ class OverlapTextAssigner:
         return ComponentInfo("text_assigner", "overlap", __version__, {"min_overlap": self.min_overlap})
 
 
-def _line(words: list[Word]) -> Line:
-    words = sorted(words, key=lambda w: w.bbox.x0)
+def _centre(box: BBox) -> tuple[float, float]:
+    return (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
+
+
+def _line(words: list[Word], direction: tuple[float, float] | None = None) -> Line:
+    """The words as a line, in order along its direction (left to right when it is not known)."""
+    if direction is None:
+        words = sorted(words, key=lambda w: w.bbox.x0)
+    else:
+        dx, dy = direction
+        words = sorted(words, key=lambda w: _centre(w.bbox)[0] * dx + _centre(w.bbox)[1] * dy)
     box = BBox(
         min(w.bbox.x0 for w in words),
         min(w.bbox.y0 for w in words),
         max(w.bbox.x1 for w in words),
         max(w.bbox.y1 for w in words),
     )
-    return Line(" ".join(w.text for w in words), box, tuple(words))
+    return Line(" ".join(w.text for w in words), box, tuple(words), direction)
 
 
-def _group_lines(items: list[tuple[int, Word]]) -> list[BlockLine]:
+def _in_reading_order(lines: list[Line]) -> list[Line]:
+    """A block's lines in reading order.
+
+    Where the text runs left to right, PDFium's order is the reading order and stays. Where it
+    does not (a page turned 90°, 180° or 270°), PDFium may list the lines against it, so they
+    follow each other across the text direction, the way lines follow down an upright page:
+    (-dy, dx) from the direction (dx, dy), e.g. right to left at 90°, bottom to top at 180°.
+    """
+    direction = next((line.direction for line in lines if line.direction is not None), None)
+    if direction is None or direction[0] > 0.9:
+        return lines
+    dx, dy = direction
+    return sorted(lines, key=lambda line: -dy * _centre(line.bbox)[0] + dx * _centre(line.bbox)[1])
+
+
+def _group_lines(items: list[tuple[int, Word]], layer_lines: tuple[Line, ...]) -> list[BlockLine]:
     by_line: dict[int, list[Word]] = {}
     for line_idx, word in items:
         by_line.setdefault(line_idx, []).append(word)
-    lines = [_line(ws) for _, ws in sorted(by_line.items())]
+    lines = _in_reading_order([_line(ws, layer_lines[idx].direction) for idx, ws in sorted(by_line.items())])
     return [BlockLine(l.text, l.bbox, PositionAccuracy.MEASURED) for l in lines]

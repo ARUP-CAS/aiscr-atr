@@ -158,3 +158,38 @@ def test_judge_old_ocr_layer():
     # invisible text without an image (e.g. a hidden layer in a born-digital PDF) is not an OCR layer
     hidden = TextLayer(1, ok.lines, invisible_chars=n, image_coverage=0.0)
     assert RulesTextLayerJudge().judge(hidden, G).verdict is not TextLayerVerdict.OCR
+
+
+def _words(line: Line) -> list[str]:
+    return [w.text for w in line.words]
+
+
+def test_a_line_s_words_are_read_along_its_direction():
+    """ufal/atrium-project#84: on a page turned 180° the text runs right to left on the displayed page, at
+    270° bottom to top; read by their left edge, the words came out reversed."""
+    from atr.adapters.text_assigner.overlap import _line
+
+    one, two, three = (Word("jedna", BBox(300, 100, 340, 112)), Word("dva", BBox(250, 100, 280, 112)),
+                       Word("tři", BBox(200, 100, 230, 112)))
+    assert _words(_line([three, one, two], (-1.0, 0.0))) == ["jedna", "dva", "tři"]  # 180°
+    assert _words(_line([three, one, two])) == ["tři", "dva", "jedna"]  # unknown: left to right, as before
+    up = [Word("jedna", BBox(100, 300, 112, 340)), Word("dva", BBox(100.4, 250, 112, 280)),
+          Word("tři", BBox(99.8, 200, 112, 230))]  # 270°: left edges nearly equal, any order by them
+    assert _words(_line(list(reversed(up)), (0.0, -1.0))) == ["jedna", "dva", "tři"]
+
+
+def test_lines_follow_each_other_across_the_text_direction():
+    """At 90° PDFium lists a block's lines left to right, but they are read right to left."""
+    def rotated_90_line(text: str, x: float) -> Line:
+        tokens = text.split()
+        words = tuple(Word(t, BBox(x, 100 + 40 * i, x + 12, 130 + 40 * i)) for i, t in enumerate(tokens))
+        return Line(text, BBox(x, 100, x + 12, 130 + 40 * (len(tokens) - 1)), words, (0.0, 1.0))
+
+    page = TextLayer(1, (rotated_90_line("třetí řádek", 300), rotated_90_line("druhý řádek", 320),
+                         rotated_90_line("první řádek", 340)))
+    block = LayoutBlock(BlockType.TEXT, BBox(290, 90, 360, 200), 0.9, 0)
+    (out,) = OverlapTextAssigner().assign(page, [block])
+    assert out.text == "první řádek\ndruhý řádek\ntřetí řádek"
+    upright = layer(("první řádek", (72, 100, 300, 112)), ("druhý řádek", (72, 116, 300, 128)))
+    (out,) = OverlapTextAssigner().assign(upright, [LayoutBlock(BlockType.TEXT, BBox(70, 95, 310, 130), 0.9, 0)])
+    assert out.text == "první řádek\ndruhý řádek"  # left to right: PDFium's order stays
