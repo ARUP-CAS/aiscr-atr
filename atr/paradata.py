@@ -84,6 +84,18 @@ def build(result: DocumentResult, output: dict) -> dict:
                                      if p.decision.route in (Route.OCR, Route.FORCED)),
         },
     }
+    summary = action["wfrun:summary"]
+    if doc.pages is not None:
+        # The caller's selection: only these pages were read and are in the output.
+        summary["selected_pages"] = sorted(set(doc.pages))
+    classes = {
+        str(p.geometry.number): {"label": p.page_class.label, "confidence": round(p.page_class.confidence, 4)}
+        for p in result.pages
+        if p.page_class is not None
+    }
+    if classes:
+        # The optional page classifier's answer: run data, so here and not in the docproc 1.1 routing.
+        summary["page_classes"] = classes
     if result.limits_applied:
-        action["wfrun:summary"]["limits_applied"] = result.limits_applied
+        summary["limits_applied"] = result.limits_applied
     return {"@context": CONTEXT, "@graph": [action]}

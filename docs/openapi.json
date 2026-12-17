@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "aiscr-atr",
-  "description": "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` (layout, blocks with type, position, reading order and text; routing of every page). Errors have the shape `{status, reason, detail}`: 400 invalid request, 413 file too large, 422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`; retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output.",
+  "description": "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` (layout, blocks with type, position, reading order and text; routing of every page). Errors have the shape `{status, reason, detail}`: 400 invalid request (`invalid_forced_pages`, `invalid_pages`), 413 file too large, 422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`, `forced_page_empty`; retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output.",
   "license": {
    "name": "MIT"
   },
@@ -101,6 +101,18 @@
       "title": "Forced Pages",
       "description": "JSON {\"page number\": \"reason\"}",
       "default": "{}"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pages",
+      "description": "JSON list of the page numbers to read, e.g. [2, 5]; leave out to read every page. The other pages are neither read nor in the output, the pages read keep their numbers and `pageCount` stays the document's. Every forced page must be among them."
      },
      "sha512": {
       "anyOf": [
