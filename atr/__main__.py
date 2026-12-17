@@ -3,8 +3,9 @@
     python -m atr inspect document.pdf [--render-dir out/] [--dpi 150]
         page geometry, text layer, verdict and route (no models)
 
-    python -m atr convert document.pdf [--config config/pipeline.yaml] [--forced 3=needs_atr ...]
-        the full pipeline according to the configuration (needs running model containers)
+    python -m atr convert document.pdf [--config config/pipeline.yaml] [--forced 3=needs_atr ...] [--pages 3 5]
+        the full pipeline according to the configuration (needs running model containers);
+        --pages reads only the pages listed, which keep their numbers
 """
 
 from __future__ import annotations
@@ -20,12 +21,13 @@ from atr.ports.errors import InputError
 from atr.ports.types import DocumentInput
 
 
-def _document(path: str, forced: list[str] | None = None) -> DocumentInput:
-    pages = {}
+def _document(path: str, forced: list[str] | None = None, pages: list[int] | None = None) -> DocumentInput:
+    forced_pages = {}
     for item in forced or []:
         number, _, reason = item.partition("=")
-        pages[int(number)] = reason or "forced"
-    return DocumentInput(Path(path).read_bytes(), Path(path).name, forced_pages=pages)
+        forced_pages[int(number)] = reason or "forced"
+    return DocumentInput(Path(path).read_bytes(), Path(path).name, forced_pages=forced_pages,
+                         pages=tuple(sorted(set(pages))) if pages is not None else None)
 
 
 def inspect(args: argparse.Namespace) -> int:
@@ -65,7 +67,8 @@ def convert(args: argparse.Namespace) -> int:
 
     cfg = config.load(args.config)
     try:
-        out, para = Pipeline(cfg, config.build(cfg)).run_with_paradata(_document(args.file, args.forced))
+        out, para = Pipeline(cfg, config.build(cfg)).run_with_paradata(
+            _document(args.file, args.forced, args.pages))
     except PipelineError as exc:
         print(json.dumps({"reason": exc.reason, "detail": exc.detail, "pages": exc.pages}), file=sys.stderr)
         return 2
@@ -99,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("file")
     p.add_argument("--config", default="config/pipeline.yaml")
     p.add_argument("--forced", nargs="*")
+    p.add_argument("--pages", nargs="+", type=int,
+                   help="read only these pages (they keep their numbers); every forced page must be one of them")
     p.add_argument("--paradata", help="save paradata to a file (JSON-LD)")
     p.add_argument("--pretty", action="store_true",
                    help="indented output for reading (does not match the fingerprint in the paradata)")

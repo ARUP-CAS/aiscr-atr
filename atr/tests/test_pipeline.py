@@ -70,10 +70,17 @@ def routes(out: dict) -> list[tuple[int, str]]:
     return [(p["page"], p["route"]) for p in out["metadata"]["routing"]["pages"]]
 
 
+def own_routes(out: dict) -> list[str]:
+    """ATR's own route of each page, kept at the start of `reason` (absent on a forced page)."""
+    return [p["reason"].split(":")[0] if "reason" in p else "forced" for p in out["metadata"]["routing"]["pages"]]
+
+
 def test_every_page_is_in_routing():
     out = make_pipeline().run(doc())
     assert out["pageCount"] == 4
-    assert routes(out) == [(1, "digital"), (2, "ocr"), (3, "empty"), (4, "ocr")]
+    assert routes(out) == [(1, "atr"), (2, "atr"), (3, "empty"), (4, "atr")]
+    assert own_routes(out) == ["digital", "ocr", "empty", "ocr"]
+    assert [p["forced"] for p in out["metadata"]["routing"]["pages"]] == [False] * 4
 
 
 def test_empty_page_has_no_pages_entry():
@@ -85,7 +92,7 @@ def test_digital_page_takes_text_layer_with_measured_lines():
     out = make_pipeline().run(doc())
     block = out["pages"][0]["blocks"][0]
     assert block["content"] == DIGITAL_TEXT
-    assert block["lines"][0]["bbox_precision"] == "measured"
+    assert block["lines"][0]["bboxPrecision"] == "measured"
     assert block["language"] == "cs"
 
 
@@ -95,7 +102,7 @@ def test_scanned_page_is_recognized_per_block_by_type():
     blocks = out["pages"][1]["blocks"]
     assert [b["type"] for b in blocks] == ["heading", "table", "figure"]
     assert blocks[0]["content"] == "rozpoznaný text"
-    assert blocks[0]["lines"][0]["bbox_precision"] == "derived"
+    assert blocks[0]["lines"][0]["bboxPrecision"] == "derived"
     assert blocks[1]["content"] == "<table></table>"
     assert blocks[2]["content"] == ""  # figures are not recognized
     assert pipeline.c.recognizers["table"].calls == [(2, pipeline.c.recognizers["table"].calls[0][1])]
@@ -111,8 +118,9 @@ def test_garbled_text_layer_goes_to_ocr():
 def test_forced_page_is_recognized_and_marked():
     out = make_pipeline().run(doc({1: "broken_text_layer"}))
     entry = out["metadata"]["routing"]["pages"][0]
-    assert entry["route"] == "forced"
+    assert entry["route"] == "atr" and entry["forced"] is True
     assert entry["forced_reason"] == "broken_text_layer"
+    assert "reason" not in entry  # the caller's reason is `forced_reason`
     assert out["pages"][0]["blocks"][0]["content"] == "rozpoznaný text"
 
 
@@ -130,9 +138,11 @@ def test_recognizer_failure_fails_the_job():
 
 
 def test_page_classifier_is_optional_and_reported():
-    out = make_pipeline(extra_ports={"page_classifier": {"adapter": "fake",
-                                                         "params": {"labels": ["text", "photo"]}}}).run(doc())
-    assert out["metadata"]["routing"]["pages"][1]["classifier_label"] == "photo"
+    out, para = make_pipeline(extra_ports={"page_classifier": {"adapter": "fake",
+                                                               "params": {"labels": ["text", "photo"]}}}
+                              ).run_with_paradata(doc())
+    assert para["@graph"][0]["wfrun:summary"]["page_classes"]["2"] == {"label": "photo", "confidence": 1.0}
+    assert "classifier_label" not in out["metadata"]["routing"]["pages"][1]  # run data: paradata only
 
 
 def test_no_run_data_in_output():
@@ -199,8 +209,8 @@ def test_incomplete_text_layer_goes_to_ocr():
     cfg = config.parse(raw)
     out = Pipeline(cfg, config.build(cfg)).run(DocumentInput(json.dumps(spec).encode(), "x.json"))
     entry = out["metadata"]["routing"]["pages"][0]
-    assert entry["route"] == "ocr"
-    assert entry["reason"].startswith("text_layer_incomplete")
+    assert entry["route"] == "atr"
+    assert entry["reason"].startswith("ocr: text_layer_incomplete")
     assert [b["content"] for b in out["pages"][0]["blocks"]] == ["rozpoznaný text"] * 2
 
 

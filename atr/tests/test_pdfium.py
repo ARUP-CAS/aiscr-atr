@@ -167,8 +167,8 @@ def test_pipeline_on_mixed_pdf(samples):
     cfg = config.parse(raw)
     out = Pipeline(cfg, config.build(cfg)).run(
         DocumentInput((root / "mixed.pdf").read_bytes(), "mixed.pdf"))
-    routes = [(p["page"], p["route"]) for p in out["metadata"]["routing"]["pages"]]
-    assert routes == [(1, "digital"), (2, "ocr"), (3, "empty")]
+    routes = [(p["page"], p["route"], p["reason"].split(":")[0]) for p in out["metadata"]["routing"]["pages"]]
+    assert routes == [(1, "atr", "digital"), (2, "atr", "ocr"), (3, "empty", "empty")]
     assert generate.MARKER in out["pages"][0]["blocks"][0]["content"]
     assert out["pages"][1]["blocks"][0]["content"] == "rozpoznaný text"
     json.dumps(out)  # output is serializable

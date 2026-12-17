@@ -56,6 +56,9 @@ class DocumentInput:
     sha512: str | None = None
     # Page numbers (from 1) that digital-convert flagged for ATR, with the reason.
     forced_pages: dict[int, str] = field(default_factory=dict)
+    # Page numbers (from 1) to read; None reads every page. The others are neither read nor in the
+    # output, and the pages read keep their numbers in the original (aiscr-docs-pipeline#22, Q1).
+    pages: tuple[int, ...] | None = None
 
 
 # --- Pages ----------------------------------------------------------------
@@ -262,6 +265,8 @@ class DocumentResult:
     finished_at: str | None = None
     # Limits that changed the result, e.g. {"limit": "max_page_pixels", "pages": [3]} (aiscr-docs-pipeline#1, item 8).
     limits_applied: list[dict] = field(default_factory=list)
+    # Pages of the original; `pages` holds only those read when the caller selected some.
+    page_count: int | None = None
 
 
 # --- Component description for the paradata -------------------------------
