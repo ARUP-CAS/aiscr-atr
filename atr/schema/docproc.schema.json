@@ -1,40 +1,47 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ARUP-CAS/aiscr-docs-pipeline/schema/docproc/1.1",
-  "title": "atr/docproc-json 1.1 (DRAFT)",
-  "description": "DRAFT of the layout-level data contract (ARUP-CAS/aiscr-docs-pipeline#17) as emitted by the open ATR service. It is a profile of docproc document schema v1 (document.actual, 2026-11-10): same field names and block vocabulary, additive extensions only (pageCount, rotation 90/180/270, pixelRatio, routing verdicts, block lines[], handwriting). Run data (pipeline, processedAt, sourceFile, sourceHash, warnings, fallback) is optional and ATR writes it to paradata only; imageRef/imageData are never stored (#17, items 3 and 12). The normative version will live in aiscr-docs-pipeline. Coordinates: points (1/72 inch x UserUnit) on the displayed page (CropBox after /Rotate), origin top left.",
+  "title": "DRAFT for review | docproc 1.1 | assembled pilot PDFs",
+  "description": "Proposed stored PDF layout only. No canonical identifier until agreement. Source page fragments use the Page definition. The pipeline also checks completeness, cross-references and provenance.",
+  "$comment": "Based on ARUP-CAS/aiscr-atr at 91214a1d, atr/schema/docproc.schema.json, and ARUP-CAS/atrium-digital-convert at c2bbe5ab, schemas/docproc/document.atrium-proposal.schema.json. For discussion only.",
   "type": "object",
-  "required": ["version", "pageCount", "metadata", "pages"],
   "additionalProperties": false,
+  "required": [
+    "version",
+    "pageCount",
+    "metadata",
+    "pages"
+  ],
   "properties": {
     "version": {
-      "description": "Contract version MAJOR.MINOR. Consumers check the major and accept any minor >= the one they were built against; 1.x is additive-only.",
-      "type": "string",
-      "pattern": "^[0-9]+\\.[0-9]+$"
+      "const": "1.1"
     },
-    "pipeline": {"type": "string", "minLength": 1, "description": "Run data; optional, ATR keeps it in paradata."},
-    "pipelineVersion": {"type": "string", "description": "Run data; optional, ATR keeps it in paradata."},
-    "processedAt": {"type": "string", "format": "date-time", "description": "Run data; optional, ATR keeps it in paradata."},
-    "sourceFile": {"type": "string", "description": "Run data; optional, ATR keeps it in paradata."},
-    "sourceHash": {"type": "string", "description": "Run data; optional, ATR keeps SHA-512 of the original in paradata."},
-    "sourceFormat": {"enum": ["pdf-digital", "pdf-scanned", "docx", "pptx", "odt", "xlsx", "ods", "image"]},
-    "warnings": {"type": "array", "items": {"type": "string"}, "description": "Run data; optional."},
-    "pageCount": {"type": "integer", "minimum": 0, "description": "Number of pages of the original, including empty ones."},
-    "documentLanguage": {"$ref": "#/$defs/Language"},
+    "pageCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "documentLanguage": {
+      "$ref": "#/$defs/Language"
+    },
     "metadata": {
       "type": "object",
-      "required": ["routing"],
-      "additionalProperties": true,
+      "additionalProperties": false,
+      "required": [
+        "routing"
+      ],
       "properties": {
         "routing": {
           "type": "object",
-          "required": ["pages"],
-          "additionalProperties": true,
+          "additionalProperties": false,
+          "required": [
+            "pages"
+          ],
           "properties": {
             "pages": {
               "type": "array",
-              "description": "Every page of the original exactly once, including empty pages (#17, item 4).",
-              "items": {"$ref": "#/$defs/Route"}
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/Route"
+              }
             }
           }
         }
@@ -42,16 +49,24 @@
     },
     "pages": {
       "type": "array",
-      "description": "Pages with content; an empty page appears only in metadata.routing.",
-      "items": {"$ref": "#/$defs/Page"}
+      "items": {
+        "$ref": "#/$defs/Page"
+      }
     }
   },
   "$defs": {
-    "Language": {"type": "string", "pattern": "^[a-z]{2}$", "description": "ISO 639-1, lowercase."},
+    "Language": {
+      "type": "string",
+      "pattern": "^[a-z]{2}$",
+      "description": "ISO 639-1, lowercase."
+    },
     "BBox": {
       "type": "array",
       "description": "[x1, y1, x2, y2] in points, origin top left.",
-      "items": {"type": "number", "minimum": 0},
+      "items": {
+        "type": "number",
+        "minimum": 0
+      },
       "minItems": 4,
       "maxItems": 4
     },
@@ -60,99 +75,478 @@
       "description": "p{pageNumber}-b{blockIndex} (1-based page, 0-based block), optional docproc suffix. Unique within the document.",
       "pattern": "^p[0-9]+-b[0-9]+(\\.[a-z0-9]+)?$"
     },
-    "Confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "Confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
     "Route": {
       "type": "object",
-      "required": ["page", "route"],
       "additionalProperties": false,
+      "required": [
+        "page",
+        "route",
+        "text_layer_verdict",
+        "forced"
+      ],
       "properties": {
-        "page": {"type": "integer", "minimum": 1},
-        "route": {"enum": ["digital", "ocr", "forced", "empty"]},
-        "reason": {"type": "string", "description": "Why the router chose the route."},
-        "forced_reason": {"type": "string", "description": "Reason given by the caller for a forced page (#17, item 5)."},
-        "text_layer": {"type": "boolean", "description": "docproc: the page has a text layer."},
-        "text_layer_verdict": {"enum": ["digital", "garbled", "ocr", "none", "blank"],
-                               "description": "Verdict on the text layer (#17, item 13)."},
-        "needs_atr": {"type": "boolean", "description": "digital-convert: the page needs ATR (#17, item 13)."},
-        "classifier_label": {"type": ["string", "null"], "description": "Page classifier label (hint only)."},
-        "classifier_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
-        "conf_tier": {"type": "string"},
-        "qc_required": {"type": "boolean"},
-        "recovered_to_photo": {"type": "boolean"}
+        "page": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "route": {
+          "enum": [
+            "digital-convert",
+            "atr",
+            "empty"
+          ],
+          "description": "Whose page is stored, or empty for a verified blank."
+        },
+        "text_layer_verdict": {
+          "enum": [
+            "digital",
+            "garbled",
+            "ocr",
+            "none",
+            "blank"
+          ],
+          "description": "Initial text layer assessment by digital-convert. The value ocr means the layer looks like earlier OCR. Its origin is unknown."
+        },
+        "forced": {
+          "type": "boolean",
+          "description": "The caller required OCR. An ATR page can also have been recognised without an explicit request to force OCR."
+        },
+        "forced_reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reason supplied by the caller for forcing OCR. Describe the observed features or test rule. The reason does not establish a page class or processing history."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the producer of the stored page chose its route, as the producer reports it, for example no_layout_blocks when ATR found nothing on the page. Optional."
+        },
+        "warnings": {
+          "type": "array",
+          "description": "Non-blocking warnings for this page. possible_caption_loss means the pipeline could not verify that ATR retained a digital caption. Continue processing and deliver the result.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "possible_caption_loss"
+            ]
+          }
+        }
       },
-      "allOf": [{"if": {"properties": {"route": {"const": "forced"}}}, "then": {"required": ["forced_reason"]}}]
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "forced"
+            ],
+            "properties": {
+              "forced": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "forced_reason"
+            ],
+            "properties": {
+              "route": {
+                "const": "atr"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "forced_reason"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "route"
+            ],
+            "properties": {
+              "route": {
+                "const": "empty"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "text_layer_verdict": {
+                "const": "blank"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "text_layer_verdict": {
+                "not": {
+                  "const": "blank"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "route"
+            ],
+            "properties": {
+              "route": {
+                "const": "digital-convert"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "text_layer_verdict": {
+                "const": "digital"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "warnings"
+            ]
+          },
+          "then": {
+            "properties": {
+              "route": {
+                "const": "atr"
+              }
+            }
+          }
+        }
+      ]
     },
     "Page": {
       "type": "object",
-      "required": ["pageNumber", "width", "height", "coordinateUnit", "blocks"],
+      "required": [
+        "pageNumber",
+        "blocks"
+      ],
+      "dependentRequired": {
+        "width": [
+          "height",
+          "coordinateUnit"
+        ],
+        "height": [
+          "width",
+          "coordinateUnit"
+        ],
+        "coordinateUnit": [
+          "width",
+          "height"
+        ]
+      },
       "additionalProperties": false,
       "properties": {
-        "pageNumber": {"type": "integer", "minimum": 1},
-        "width": {"type": "number", "exclusiveMinimum": 0, "description": "Displayed page width in points."},
-        "height": {"type": "number", "exclusiveMinimum": 0, "description": "Displayed page height in points."},
-        "coordinateUnit": {"const": "pt"},
-        "rotation": {"enum": [0, 90, 180, 270], "description": "/Rotate of the original page (clockwise); coordinates are already on the rotated page."},
-        "renderDpi": {"type": "integer", "exclusiveMinimum": 0, "description": "Resolution the page was rendered at for layout and recognition."},
-        "pixelRatio": {"type": "number", "exclusiveMinimum": 0,
-                       "description": "Image input only: pixels of the original image per point (multiply bbox by it to get pixels of the original)."},
-        "language": {"$ref": "#/$defs/Language"},
-        "blocks": {"type": "array", "items": {"$ref": "#/$defs/Block"}}
-      }
+        "pageNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Displayed page width in points."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Displayed page height in points."
+        },
+        "coordinateUnit": {
+          "const": "pt"
+        },
+        "rotation": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
+          "description": "/Rotate of the original page (clockwise); coordinates are already on the rotated page."
+        },
+        "renderDpi": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Resolution the page was rendered at for layout and recognition."
+        },
+        "pixelRatio": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Image input only: pixels of the original image per point (multiply bbox by it to get pixels of the original)."
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "minItems": 1
+        },
+        "userUnit": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Original PDF UserUnit if known. Coordinates already include this scale."
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "Only an input without pages (a text file, a spreadsheet) has a page without size. Nothing on such a page has a box: every block and line declares bboxPrecision absent, and no table cell has a bbox. PDF and image pages always have a size.",
+          "if": {
+            "not": {
+              "required": [
+                "width"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "blocks": {
+                "items": {
+                  "required": [
+                    "bboxPrecision"
+                  ],
+                  "properties": {
+                    "bboxPrecision": {
+                      "const": "absent"
+                    },
+                    "lines": {
+                      "items": {
+                        "properties": {
+                          "bboxPrecision": {
+                            "const": "absent"
+                          }
+                        }
+                      }
+                    },
+                    "cellGrid": {
+                      "properties": {
+                        "rows": {
+                          "items": {
+                            "properties": {
+                              "cells": {
+                                "items": {
+                                  "not": {
+                                    "required": [
+                                      "bbox"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "Block": {
       "type": "object",
-      "required": ["id", "type", "bbox", "readingOrder"],
+      "required": [
+        "id",
+        "type",
+        "readingOrder"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": {"$ref": "#/$defs/BlockId"},
-        "type": {"enum": ["text", "paragraph", "heading", "title", "list", "list_item", "table", "image", "figure",
-                          "chart", "formula", "caption", "header", "footer", "footnote", "reference", "code", "toc",
-                          "form_field", "handwriting", "other"]},
-        "bbox": {"$ref": "#/$defs/BBox"},
-        "readingOrder": {"type": "integer", "minimum": 0, "description": "0-based, dense within the page."},
-        "confidence": {"$ref": "#/$defs/Confidence"},
-        "sourceEngine": {"type": "string", "minLength": 1, "description": "Opaque label of the stage that produced the content."},
-        "language": {"$ref": "#/$defs/Language"},
-        "continuedFrom": {"$ref": "#/$defs/BlockId"},
-        "continuedTo": {"$ref": "#/$defs/BlockId"},
-        "parent": {"$ref": "#/$defs/BlockId"},
-        "children": {"type": "array", "items": {"$ref": "#/$defs/BlockId"}},
-        "parentBlockId": {"$ref": "#/$defs/BlockId", "description": "Caption: the figure/table it captions."},
-        "captionBlockId": {"$ref": "#/$defs/BlockId", "description": "Figure/table: its caption."},
-        "readingOrderRole": {"enum": ["caption", "footnote", "sidebar", "pull_quote"]},
-        "flags": {"type": "array", "items": {"type": "string"}},
-        "content": {"type": "string", "description": "Text; HTML for tables, LaTeX for formulas; '' for figure and handwriting."},
-        "level": {"type": "integer", "minimum": 1, "maximum": 6},
-        "level_source": {"enum": ["numbered", "font_size", "font_size_sibling", "heuristic", "mvp_fallback", "default"]},
-        "level_confidence": {"$ref": "#/$defs/Confidence"},
-        "listLevel": {"type": "integer", "minimum": 1},
-        "listMarker": {"type": "string"},
-        "mimeType": {"enum": ["image/png", "image/jpeg", "image/webp", "image/svg+xml", "image/tiff"]},
-        "caption": {"type": "string"},
+        "id": {
+          "$ref": "#/$defs/BlockId"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "paragraph",
+            "heading",
+            "title",
+            "list",
+            "list_item",
+            "table",
+            "image",
+            "figure",
+            "chart",
+            "formula",
+            "caption",
+            "header",
+            "footer",
+            "footnote",
+            "reference",
+            "code",
+            "toc",
+            "form_field",
+            "handwriting",
+            "other"
+          ]
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "bboxPrecision": {
+          "enum": [
+            "measured",
+            "derived",
+            "absent"
+          ],
+          "description": "How the block box was obtained. `absent`: the input gives the block no place on a page (for example an office drawing the rendering cannot place), so the block has no `bbox`. When omitted, the block has a box."
+        },
+        "readingOrder": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0-based, dense within the page."
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "sourceEngine": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque label of the stage that produced the content."
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "continuedFrom": {
+          "$ref": "#/$defs/BlockId"
+        },
+        "continuedTo": {
+          "$ref": "#/$defs/BlockId"
+        },
+        "parent": {
+          "$ref": "#/$defs/BlockId"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockId"
+          }
+        },
+        "parentBlockId": {
+          "$ref": "#/$defs/BlockId",
+          "description": "Caption: the figure/table it captions."
+        },
+        "captionBlockId": {
+          "$ref": "#/$defs/BlockId",
+          "description": "Figure/table: its caption."
+        },
+        "readingOrderRole": {
+          "enum": [
+            "caption",
+            "footnote",
+            "sidebar",
+            "pull_quote",
+            "figure-text"
+          ]
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "content": {
+          "type": "string",
+          "description": "Text; HTML for tables, LaTeX for formulas; '' for figure and handwriting."
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "level_source": {
+          "enum": [
+            "numbered",
+            "font_size",
+            "font_size_sibling",
+            "heuristic",
+            "mvp_fallback",
+            "default"
+          ]
+        },
+        "level_confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "listLevel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "listMarker": {
+          "type": "string"
+        },
+        "mimeType": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/svg+xml",
+            "image/tiff"
+          ]
+        },
+        "caption": {
+          "type": "string"
+        },
         "cellGrid": {
           "type": "object",
-          "required": ["rows"],
+          "required": [
+            "rows"
+          ],
           "additionalProperties": false,
           "properties": {
             "rows": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["cells"],
+                "required": [
+                  "cells"
+                ],
                 "additionalProperties": false,
                 "properties": {
                   "cells": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "required": ["text"],
+                      "required": [
+                        "text"
+                      ],
                       "additionalProperties": false,
                       "properties": {
-                        "text": {"type": "string"},
-                        "rowSpan": {"type": "integer", "minimum": 1},
-                        "colSpan": {"type": "integer", "minimum": 1},
-                        "isHeader": {"type": "boolean"},
-                        "bbox": {"$ref": "#/$defs/BBox"}
+                        "text": {
+                          "type": "string"
+                        },
+                        "rowSpan": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "colSpan": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "isHeader": {
+                          "type": "boolean"
+                        },
+                        "bbox": {
+                          "$ref": "#/$defs/BBox"
+                        }
                       }
                     }
                   }
@@ -161,30 +555,200 @@
             }
           }
         },
-        "format": {"const": "latex", "description": "Formula blocks only."},
+        "format": {
+          "const": "latex",
+          "description": "Formula blocks only."
+        },
         "lines": {
           "type": "array",
-          "description": "Visual lines of the block (#17, items 7 and 13).",
           "items": {
-            "type": "object",
-            "required": ["text", "bbox", "bbox_precision"],
-            "additionalProperties": false,
-            "properties": {
-              "text": {"type": "string"},
-              "bbox": {"oneOf": [{"$ref": "#/$defs/BBox"}, {"type": "null"}]},
-              "bbox_precision": {"enum": ["measured", "derived", "absent"]}
-            }
-          }
+            "$ref": "#/$defs/Line"
+          },
+          "minItems": 1
         }
       },
       "allOf": [
-        {"$comment": "Text-like blocks require content.",
-         "if": {"required": ["type"], "properties": {"type": {"enum": ["text", "paragraph", "title", "list", "list_item",
-           "caption", "footnote", "header", "footer", "reference", "code", "form_field", "other", "toc", "table", "formula"]}}},
-         "then": {"required": ["content"]}},
-        {"$comment": "Headings require content and level.",
-         "if": {"required": ["type"], "properties": {"type": {"const": "heading"}}},
-         "then": {"required": ["content", "level"]}}
+        {
+          "$comment": "Text-like blocks require content.",
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "text",
+                  "paragraph",
+                  "title",
+                  "list",
+                  "list_item",
+                  "caption",
+                  "footnote",
+                  "header",
+                  "footer",
+                  "reference",
+                  "code",
+                  "form_field",
+                  "other",
+                  "toc",
+                  "table",
+                  "formula"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "content"
+            ]
+          }
+        },
+        {
+          "$comment": "Headings require content and level.",
+          "if": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "heading"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "content",
+              "level"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "readingOrderRole"
+            ],
+            "properties": {
+              "readingOrderRole": {
+                "const": "figure-text"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "parent"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "readingOrderRole"
+            ],
+            "properties": {
+              "readingOrderRole": {
+                "const": "caption"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "parentBlockId"
+            ],
+            "properties": {
+              "type": {
+                "const": "caption"
+              }
+            }
+          }
+        },
+        {
+          "$comment": "A block has a box unless it declares bboxPrecision absent.",
+          "if": {
+            "required": [
+              "bboxPrecision"
+            ],
+            "properties": {
+              "bboxPrecision": {
+                "const": "absent"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "bbox"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "bbox"
+            ]
+          }
+        }
+      ]
+    },
+    "Line": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "bboxPrecision"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BBox"
+        },
+        "bboxPrecision": {
+          "enum": [
+            "measured",
+            "derived",
+            "absent"
+          ]
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "bboxPrecision"
+            ],
+            "properties": {
+              "bboxPrecision": {
+                "const": "absent"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "bbox"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "bbox"
+            ]
+          }
+        }
       ]
     }
   }

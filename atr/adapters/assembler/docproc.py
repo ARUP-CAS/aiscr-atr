@@ -1,11 +1,15 @@
-"""Assembler of the `atr/docproc-json` output.
+"""Assembler of the `atr/docproc-json` output: docproc 1.1.
 
-The output is a profile of docproc document schema v1 (field names and block
-vocabulary of docproc) agreed in ARUP-CAS/aiscr-docs-pipeline#17: every page of
-the original in `metadata.routing.pages[]`, blocks with `id`, type, position,
+The output validates against the docproc 1.1 draft (ARUP-CAS/aiscr-docs-pipeline#21,
+vendored verbatim in `atr/schema/docproc.schema.json`), so the pipeline can store it as
+it is: every page read in `metadata.routing.pages[]`, blocks with `id`, type, position,
 reading order and content, tables with `cellGrid`, captions linked to their
-figure/table, optional `lines[]` with `bbox_precision`. Run data goes to
-paradata only. The schema is `atr/schema/docproc.schema.json`.
+figure/table, optional `lines[]` with `bboxPrecision`. Run data goes to paradata only.
+
+The pipeline's own routes (`digital`, `ocr`, `forced`, `empty`) say how ATR read a page;
+docproc 1.1 says whose page is stored. Every page ATR read is therefore `atr`, a page
+without content `empty`; `forced` says whether the caller asked for the page, and `reason`
+keeps ATR's own route and its reason (aiscr-docs-pipeline#22).
 """
 
 from __future__ import annotations
@@ -14,10 +18,12 @@ from atr import __version__
 from atr.ports.types import (
     BBox,
     Block,
+    BlockLine,
     BlockType,
     ComponentInfo,
     DocumentResult,
     PageResult,
+    PositionAccuracy,
     Route,
     TextLayerVerdict,
 )
@@ -26,8 +32,9 @@ from atr.tables import to_cell_grid, to_html
 
 CONTRACT_VERSION = "1.1"
 
-# Verdicts that mean the page has a text layer at all (docproc `text_layer`).
-_HAS_TEXT_LAYER = {TextLayerVerdict.DIGITAL, TextLayerVerdict.GARBLED, TextLayerVerdict.OCR}
+# docproc 1.1 routes: whose page is stored.
+ROUTE_ATR = "atr"
+ROUTE_EMPTY = "empty"
 
 # Caption to figure/table link: largest vertical gap and smallest horizontal overlap
 # (share of the narrower block) for a caption to belong to a figure or table.
@@ -56,7 +63,7 @@ class DocprocAssembler:
 
         out = {
             "version": CONTRACT_VERSION,
-            "pageCount": len(result.pages),
+            "pageCount": result.page_count or len(result.pages),
             "metadata": {"routing": {"pages": routing}},
             "pages": pages,
         }
@@ -70,17 +77,33 @@ class DocprocAssembler:
 
 
 def _route(page: PageResult) -> dict:
+    """The page's docproc 1.1 routing entry. The page class, if any, goes to the paradata."""
     g, d = page.geometry, page.decision
-    entry = {"page": g.number, "route": d.route.value, "reason": d.reason}
+    empty = d.route is Route.EMPTY
+    entry = {
+        "page": g.number,
+        "route": ROUTE_EMPTY if empty else ROUTE_ATR,
+        "text_layer_verdict": _verdict(page, empty),
+        "forced": d.route is Route.FORCED,
+    }
     if d.route is Route.FORCED:
         entry["forced_reason"] = d.reason
-    if page.judgement is not None:
-        entry["text_layer"] = page.judgement.verdict in _HAS_TEXT_LAYER
-        entry["text_layer_verdict"] = page.judgement.verdict.value
-    if page.page_class is not None:
-        entry["classifier_label"] = page.page_class.label
-        entry["classifier_confidence"] = round(page.page_class.confidence, 4)
+    else:
+        entry["reason"] = f"{d.route.value}: {d.reason}"
     return entry
+
+
+def _verdict(page: PageResult, empty: bool) -> str:
+    """The text layer verdict as docproc 1.1 pairs it with the route: `blank` exactly on an empty page.
+
+    ATR finds a page empty from its layout (nothing to read, `no_layout_blocks`), whatever the text
+    layer said, which stays in `reason`. A page it read is never `blank`: a page whose text layer is
+    blank but which was read (forced) has no text layer, `none`.
+    """
+    if empty:
+        return TextLayerVerdict.BLANK.value
+    verdict = page.judgement.verdict if page.judgement is not None else TextLayerVerdict.NONE
+    return TextLayerVerdict.NONE.value if verdict is TextLayerVerdict.BLANK else verdict.value
 
 
 def _page(page: PageResult) -> dict:
@@ -133,12 +156,15 @@ def _block(block: Block, bid: str, order: int) -> dict:
             if block.format != "html" or "<table" not in block.text.lower():
                 b["content"] = to_html(grid)  # OTSL from the recognizer -> HTML in content
     if block.lines:
-        b["lines"] = [
-            {"text": line.text, "bbox": _bbox(line.bbox) if line.bbox else None,
-             "bbox_precision": line.accuracy.value}
-            for line in block.lines
-        ]
+        b["lines"] = [_line(line) for line in block.lines]
     return b
+
+
+def _line(line: BlockLine) -> dict:
+    """A line with `bboxPrecision`; a line without a box declares it `absent` (docproc 1.1)."""
+    if line.bbox is None or line.accuracy is PositionAccuracy.ABSENT:
+        return {"text": line.text, "bboxPrecision": PositionAccuracy.ABSENT.value}
+    return {"text": line.text, "bbox": _bbox(line.bbox), "bboxPrecision": line.accuracy.value}
 
 
 def _link_captions(blocks: list[Block], out: list[dict]) -> None:

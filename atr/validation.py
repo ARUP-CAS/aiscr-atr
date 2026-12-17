@@ -1,15 +1,17 @@
 """Validation of the output against the `atr/docproc-json` schema plus completeness checks.
 
-The schema is the draft in `atr/schema/docproc.schema.json` (the normative version
-will live in aiscr-docs-pipeline, see #17). On top of the schema this checks what
-JSON Schema cannot express: every page of the original is in routing exactly once,
-`pages` match the non-empty pages, reading order is 0..n-1 on every page, block ids
-are unique and block references point to existing blocks.
+The schema is the docproc 1.1 draft of ARUP-CAS/aiscr-docs-pipeline#21 at `7ce06fc`, vendored
+verbatim in `atr/schema/docproc.schema.json` (the normative version will live in
+aiscr-docs-pipeline, see #17). On top of the schema this checks what JSON Schema cannot
+express: every page of the original is in routing exactly once (every page read, when the
+caller selected pages), `pages` match the non-empty pages, reading order is 0..n-1 on every
+page, block ids are unique and block references point to existing blocks.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from functools import lru_cache
 from pathlib import Path
 
@@ -28,15 +30,19 @@ def _validator() -> jsonschema.protocols.Validator:
     return cls(schema)
 
 
-def errors(output: dict) -> list[str]:
+def errors(output: dict, pages: Iterable[int] | None = None) -> list[str]:
+    """Every problem of the output; `pages` are the pages the caller asked for (None: all)."""
     found = [f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
              for e in sorted(_validator().iter_errors(output), key=lambda e: list(e.absolute_path))]
     if found:
         return found
     routing = output["metadata"]["routing"]["pages"]
     numbers = [r["page"] for r in routing]
-    if numbers != list(range(1, output["pageCount"] + 1)):
-        found.append(f"routing does not list every page 1..{output['pageCount']} exactly once: {numbers}")
+    if pages is None:
+        if numbers != list(range(1, output["pageCount"] + 1)):
+            found.append(f"routing does not list every page 1..{output['pageCount']} exactly once: {numbers}")
+    elif numbers != sorted(set(pages)):
+        found.append(f"routing does not list the pages read {sorted(set(pages))} exactly once: {numbers}")
     with_content = [r["page"] for r in routing if r["route"] != "empty"]
     pages = [p["pageNumber"] for p in output["pages"]]
     if pages != with_content:
