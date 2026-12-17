@@ -73,7 +73,7 @@ Schema: [`atr/schema/docproc.schema.json`](../atr/schema/docproc.schema.json).
 | Area               | What ATR emits                                                                                                                                                                                                                                                                                                                                                                                    |
 |--------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | document           | `version` (`1.1`), `pageCount` (the original's, also when only some pages were read), `documentLanguage`, `metadata.routing.pages[]` with every page read: `route` `atr` or `empty` (whose page is stored), `text_layer_verdict` (`blank` exactly on an empty page), `forced`, `forced_reason` on a forced page, `reason` with ATR's own route (`digital: …`, `ocr: …`, `empty: …`) on the others |
-| page               | `pageNumber`, `width`, `height` (points on the displayed page), `coordinateUnit` `pt`, `rotation`, `renderDpi`, `pixelRatio` (image input), `language`; every block and line box clipped to the page by the assembler, whatever adapter made it (a box with nothing on the page: `bboxPrecision: absent`)                                                                                         |
+| page               | `pageNumber`, `width`, `height` (points on the displayed page), `coordinateUnit` `pt`, `rotation`, `renderDpi`, `pixelRatio` (image input), `language`                                                                                                                                                                                                                                            |
 | block              | `id` (`p{page}-b{n}`), `type`, `bbox`, `readingOrder`, `confidence`, `sourceEngine`, `content`, `language`, `lines[]` with `bboxPrecision` (`measured` from the text layer, `derived` from recognition, `absent` without a box)                                                                                                                                                                   |
 | tables             | `content` as HTML and `cellGrid` (from the recognizer's HTML or OTSL; on born-digital pages only text, no `cellGrid`)                                                                                                                                                                                                                                                                             |
 | relations          | caption ↔ figure/table: `parentBlockId` + `readingOrderRole: caption` on the caption, `captionBlockId` on the target; footnotes `readingOrderRole: footnote`                                                                                                                                                                                                                                      |
@@ -108,12 +108,12 @@ aiscr-atr/
 
 ## 6. Docker compose
 
-| Service                             | Content                                        | When                            |
-|-------------------------------------|------------------------------------------------|---------------------------------|
-| `atr-api`                           | pipeline and in-process adapters               | always                          |
-| `layout`                            | PP-DocLayoutV3, ONNX Runtime on CPU            | always                          |
-| `ocr-text`                          | PaddleOCR-VL-1.6 behind vLLM (NVIDIA)          | profile `gpu`                   |
-| `ocr-alt`                           | GLM-OCR behind vLLM (NVIDIA)                   | profile `alt`                   |
+| Service | Content | When |
+|---|---|---|
+| `atr-api` | pipeline and in-process adapters | always |
+| `layout` | PP-DocLayoutV3, ONNX Runtime on CPU | always |
+| `ocr-text` | PaddleOCR-VL-1.6 behind vLLM (NVIDIA) | profile `gpu` |
+| `ocr-alt` | GLM-OCR behind vLLM (NVIDIA) | profile `alt` |
 | `ocr-text-vulkan`, `ocr-alt-vulkan` | the same models through llama.cpp (AMD, Intel) | profiles `vulkan`, `vulkan-alt` |
 
 Service addresses can be changed with environment variables (`LAYOUT_URL`, `OCR_TEXT_URL`, `OCR_ALT_URL`),

@@ -81,9 +81,7 @@ The routing says whose page is stored: every page ATR read is `atr`, a page with
 (text layer verdict `blank`); `forced` and `forced_reason` say whether the caller asked for the page,
 and `reason` keeps ATR's own route (`digital`, `ocr`, `empty`) and why. So the pipeline can store
 the output as it is. No run data and no `imageRef` in the output: the page classifier's answer, the
-page selection and the limits applied are in the paradata. Every box lies on the displayed page:
-the writer clips it there (1.1 has no negative coordinate), and a box with nothing left on the page
-declares `bboxPrecision: absent` and keeps its text. Every output is validated against the
+page selection and the limits applied are in the paradata. Every output is validated against the
 schema before it is returned; the normative schema will live in aiscr-docs-pipeline (#17).
 Paradata follow the RO-Crate Process Run Crate.
 

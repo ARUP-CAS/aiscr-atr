@@ -38,9 +38,10 @@ app = FastAPI(
     description=(
         "Open ATR service: turns a document (PDF, scan, image) into `atr/docproc-json` "
         "(layout, blocks with type, position, reading order and text; routing of every page). "
-        "Errors have the shape `{status, reason, detail}`: 400 invalid request, 413 file too large, "
-        "422 unreadable input or permanent processing failure (`all_engines_failed`, `layout_rejected`; "
-        "retrying will not help), 503 model service temporarily unavailable (retry), 500 invalid output."
+        "Errors have the shape `{status, reason, detail}`: 400 invalid request (`invalid_forced_pages`, "
+        "`invalid_pages`), 413 file too large, 422 unreadable input or permanent processing failure "
+        "(`all_engines_failed`, `layout_rejected`, `forced_page_empty`; retrying will not help), "
+        "503 model service temporarily unavailable (retry), 500 invalid output."
     ),
     license_info={"name": "MIT"},
 )
@@ -93,6 +94,18 @@ def get_pipeline() -> Pipeline:
     return Pipeline(cfg, config.build(cfg))
 
 
+def _pages(value: str | None) -> tuple[int, ...] | None:
+    """The `pages` form field: a JSON list of page numbers (from 1), or None when left out."""
+    if value is None or not value.strip():
+        return None
+    numbers = json.loads(value)
+    if not isinstance(numbers, list) or not numbers:
+        raise ValueError("`pages` is a non-empty JSON list of page numbers, e.g. [2, 5]")
+    if not all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in numbers):
+        raise ValueError(f"page numbers are whole numbers from 1: {numbers}")
+    return tuple(sorted(set(numbers)))
+
+
 def _error(status: int, reason: str, detail: str, pages: list[int] | None = None) -> JSONResponse:
     body: dict = {"status": status, "reason": reason, "detail": detail}
     if pages:
@@ -129,6 +142,14 @@ def info() -> dict:
 async def convert(
     file: UploadFile = File(...),
     forced_pages: str = Form("{}", description='JSON {"page number": "reason"}'),
+    pages: str | None = Form(
+        None,
+        description=(
+            "JSON list of the page numbers to read, e.g. [2, 5]; leave out to read every page. "
+            "The other pages are neither read nor in the output, the pages read keep their numbers "
+            "and `pageCount` stays the document's. Every forced page must be among them."
+        ),
+    ),
     sha512: str | None = Form(None),
     paradata: bool = Form(False, description="return {docproc, paradata} instead of the output alone"),
 ) -> Response:
@@ -136,6 +157,10 @@ async def convert(
         forced = {int(k): str(v) for k, v in json.loads(forced_pages).items()}
     except (ValueError, AttributeError) as exc:
         return _error(400, "invalid_forced_pages", str(exc))
+    try:
+        selected = _pages(pages)
+    except ValueError as exc:
+        return _error(400, "invalid_pages", str(exc))
 
     try:
         # The pipeline is synchronous (PDFium, blocking HTTP): it runs in a thread so the service
@@ -151,6 +176,7 @@ async def convert(
                 mime_type=file.content_type,
                 sha512=sha512,
                 forced_pages=forced,
+                pages=selected,
             )
             del data
             output, para = await run_in_threadpool(get_pipeline().run_with_paradata, document)
@@ -169,5 +195,5 @@ async def convert(
     except DependencyError as exc:
         return _error(503, "service_unavailable", str(exc))
     except PipelineError as exc:
-        status = {"invalid_forced_pages": 400, "invalid_output": 500}.get(exc.reason, 422)
+        status = {"invalid_forced_pages": 400, "invalid_pages": 400, "invalid_output": 500}.get(exc.reason, 422)
         return _error(status, exc.reason, exc.detail, exc.pages)

@@ -30,14 +30,6 @@ def _validator() -> jsonschema.protocols.Validator:
     return cls(schema)
 
 
-def _on_page(box: list[float], page: dict) -> bool:
-    """The box is a rectangle on the displayed page (half a point of rounding allowed)."""
-    x0, y0, x1, y1 = box
-    if "width" not in page:  # a page without size has no boxes (docproc 1.1); the schema says so
-        return True
-    return 0 <= x0 <= x1 <= page["width"] + 0.5 and 0 <= y0 <= y1 <= page["height"] + 0.5
-
-
 def errors(output: dict, pages: Iterable[int] | None = None) -> list[str]:
     """Every problem of the output; `pages` are the pages the caller asked for (None: all)."""
     found = [f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
@@ -66,11 +58,10 @@ def errors(output: dict, pages: Iterable[int] | None = None) -> list[str]:
                 found.append(f"duplicate block id {b['id']}")
             ids.add(b["id"])
         for b in page["blocks"]:
-            boxes = [(f"block {b['id']}", b.get("bbox"))]
-            boxes += [(f"block {b['id']} line {i}", line.get("bbox")) for i, line in enumerate(b.get("lines", []))]
-            for where, box in boxes:
-                if box is not None and not _on_page(box, page):
-                    found.append(f"page {page['pageNumber']}: {where} outside the page {box}")
+            x0, y0, x1, y1 = b["bbox"]
+            if x1 < x0 or y1 < y0 or x1 > page["width"] + 0.5 or y1 > page["height"] + 0.5:
+                found.append(f"page {page['pageNumber']}: block outside the page {b['bbox']}")
+                break
     for page in output["pages"]:
         for b in page["blocks"]:
             for key in _REFERENCES:

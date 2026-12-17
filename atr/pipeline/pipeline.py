@@ -64,7 +64,7 @@ class Pipeline:
         if self.config.validate_output:
             from atr import validation
 
-            problems = validation.errors(output)
+            problems = validation.errors(output, pages=document.pages)
             if problems:
                 # Invalid output is never returned; it is a service error, not an input error.
                 raise PipelineError("invalid_output", "; ".join(problems[:5]))
@@ -78,9 +78,11 @@ class Pipeline:
             unknown = sorted(set(document.forced_pages) - known)
             if unknown:
                 raise PipelineError("invalid_forced_pages", f"pages outside the document: {unknown}", unknown)
+            selected = _selected(document, known)
 
             pages = [self._page(doc, geometry, document.forced_pages.get(geometry.number))
-                     for geometry in doc.pages]
+                     for geometry in doc.pages if selected is None or geometry.number in selected]
+            page_count = len(doc.pages)
         finally:
             doc.close()
 
@@ -89,7 +91,8 @@ class Pipeline:
         limits = ([{"limit": "max_page_pixels", "value": self.config.max_page_pixels, "pages": reduced}]
                   if reduced else [])
         return DocumentResult(document=document, pages=pages, components=self._components_info(),
-                              started_at=started, finished_at=_now(), limits_applied=limits)
+                              started_at=started, finished_at=_now(), limits_applied=limits,
+                              page_count=page_count)
 
     # --- single page -------------------------------------------------------
 
@@ -121,9 +124,14 @@ class Pipeline:
 
         if decision.route is Route.OCR and not layout:
             # A page without a text layer on which the layout found nothing is empty.
-            # A forced page stays forced even without blocks.
             page.decision = RouteDecision(number, Route.EMPTY, f"no_layout_blocks; {decision.reason}")
             return page
+        if decision.route is Route.FORCED and not layout:
+            # The caller needs this page's text from ATR, and a stored page holds at least one block
+            # (docproc 1.1): nothing to return is a failure, as in the pipeline's assemble step.
+            raise PipelineError("forced_page_empty",
+                                f"page {number} was forced ({decision.reason}), but the layout found no block on it",
+                                [number])
 
         if decision.route is Route.DIGITAL:
             page.blocks = self.c["text_assigner"].assign(layer, layout)
@@ -232,6 +240,22 @@ class Pipeline:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _selected(document: DocumentInput, known: set[int]) -> set[int] | None:
+    """The pages to read (None: all). Every one must exist, and every forced page must be among them."""
+    if document.pages is None:
+        return None
+    selected = set(document.pages)
+    if not selected:
+        raise PipelineError("invalid_pages", "no page to read: give at least one page number or leave `pages` out")
+    unknown = sorted(selected - known)
+    if unknown:
+        raise PipelineError("invalid_pages", f"pages outside the document: {unknown}", unknown)
+    unread = sorted(set(document.forced_pages) - selected)
+    if unread:
+        raise PipelineError("invalid_pages", f"forced pages {unread} are not among the pages to read", unread)
+    return selected
 
 
 def _reading_key(block: LayoutBlock) -> tuple:

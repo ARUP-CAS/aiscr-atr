@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 from atr import config, registry, validation
@@ -38,11 +39,20 @@ def _run(layout: dict, table_text: str = "<table><tr><th>A</th><th>B</th></tr><t
     return Pipeline(cfg, config.build(cfg)).run(DocumentInput(json.dumps(spec).encode(), "t.json"))
 
 
+# ARUP-CAS/aiscr-docs-pipeline#21 at 7ce06fc, schemas/docproc/1.1/docproc.schema.json, vendored verbatim:
+# a new revision of the draft changes this digest on purpose, in the same commit as the copy.
+SCHEMA_SHA256 = "70398f2727139b82c074116e753103c138ce511c9fc025db907110da73f49e47"
+
+
 def test_version_matches_contract_and_schema():
     out = _run({1: [{"type": "text", "bbox": [70, 95, 525, 120], "order": 0}]})
     schema = json.loads(validation.SCHEMA_PATH.read_text(encoding="utf-8"))
     assert out["version"] == CONTRACT_VERSION
-    assert schema["$id"].endswith("/" + CONTRACT_VERSION)
+    assert schema["properties"]["version"]["const"] == CONTRACT_VERSION
+
+
+def test_schema_is_the_draft_at_7ce06fc():
+    assert hashlib.sha256(validation.SCHEMA_PATH.read_bytes()).hexdigest() == SCHEMA_SHA256
 
 
 def test_blocks_have_ids_and_docproc_names():
@@ -54,12 +64,13 @@ def test_blocks_have_ids_and_docproc_names():
     blocks = page["blocks"]
     assert [b["id"] for b in blocks] == ["p1-b0", "p1-b1", "p1-b2", "p1-b3"]
     assert blocks[0]["level"] == 1 and blocks[0]["level_source"] == "default"
-    assert blocks[1]["lines"][0]["bbox_precision"] == "derived"
+    assert blocks[1]["lines"][0]["bboxPrecision"] == "derived"
     assert blocks[2]["type"] == "footer"
     assert blocks[3]["readingOrderRole"] == "footnote"
     assert page["renderDpi"] == 72 and page["rotation"] == 0
     route = out["metadata"]["routing"]["pages"][0]
-    assert route["text_layer"] is False and route["text_layer_verdict"] == "none"
+    assert route == {"page": 1, "route": "atr", "text_layer_verdict": "none", "forced": False,
+                     "reason": route["reason"]}  # no `text_layer` in 1.1
     assert "contentFormat" not in blocks[1] and "position" not in blocks[1]["lines"][0]
 
 
