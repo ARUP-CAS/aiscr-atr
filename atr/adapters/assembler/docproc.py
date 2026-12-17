@@ -6,6 +6,10 @@ it is: every page read in `metadata.routing.pages[]`, blocks with `id`, type, po
 reading order and content, tables with `cellGrid`, captions linked to their
 figure/table, optional `lines[]` with `bboxPrecision`. Run data goes to paradata only.
 
+Every box lies on the displayed page: the writer clips it there, whatever adapter made it,
+since docproc 1.1 has no negative coordinate and no box beyond the page (aiscr-docs-pipeline#17).
+A box with nothing left on the page declares `bboxPrecision: absent` and keeps its text.
+
 The pipeline's own routes (`digital`, `ocr`, `forced`, `empty`) say how ATR read a page;
 docproc 1.1 says whose page is stored. Every page ATR read is therefore `atr`, a page
 without content `empty`; `forced` says whether the caller asked for the page, and `reason`
@@ -43,8 +47,13 @@ CAPTION_MIN_OVERLAP = 0.3
 _CAPTION_TARGETS = {BlockType.FIGURE, BlockType.TABLE}
 
 
-def _bbox(b: BBox) -> list[float]:
-    return [round(b.x0, 2), round(b.y0, 2), round(b.x1, 2), round(b.y1, 2)]
+def _bbox(b: BBox, width: float, height: float) -> list[float] | None:
+    """The box clipped to the displayed page (width × height points); None when nothing of it is on the page."""
+    x0, x1 = min(max(b.x0, 0.0), width), min(max(b.x1, 0.0), width)
+    y0, y1 = min(max(b.y0, 0.0), height), min(max(b.y1, 0.0), height)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)]
 
 
 def block_id(page: int, index: int) -> str:
@@ -124,20 +133,19 @@ def _page(page: PageResult) -> dict:
 
     blocks = sorted(page.blocks, key=lambda b: b.order)
     ids = [block_id(g.number, i) for i in range(len(blocks))]
-    out["blocks"] = [_block(b, ids[i], i) for i, b in enumerate(blocks)]
+    out["blocks"] = [_block(b, ids[i], i, g.width, g.height) for i, b in enumerate(blocks)]
     _link_captions(blocks, out["blocks"])
     return out
 
 
-def _block(block: Block, bid: str, order: int) -> dict:
-    b = {
-        "id": bid,
-        "type": block.type.value,
-        "bbox": _bbox(block.bbox),
-        "readingOrder": order,
-        "confidence": round(block.confidence, 4),
-        "content": block.text,
-    }
+def _block(block: Block, bid: str, order: int, width: float, height: float) -> dict:
+    b = {"id": bid, "type": block.type.value}
+    box = _bbox(block.bbox, width, height)
+    if box is None:
+        b["bboxPrecision"] = PositionAccuracy.ABSENT.value
+    else:
+        b["bbox"] = box
+    b.update(readingOrder=order, confidence=round(block.confidence, 4), content=block.text)
     if block.source_engine:
         b["sourceEngine"] = block.source_engine
     if block.language:
@@ -156,15 +164,16 @@ def _block(block: Block, bid: str, order: int) -> dict:
             if block.format != "html" or "<table" not in block.text.lower():
                 b["content"] = to_html(grid)  # OTSL from the recognizer -> HTML in content
     if block.lines:
-        b["lines"] = [_line(line) for line in block.lines]
+        b["lines"] = [_line(line, width, height) for line in block.lines]
     return b
 
 
-def _line(line: BlockLine) -> dict:
-    """A line with `bboxPrecision`; a line without a box declares it `absent` (docproc 1.1)."""
-    if line.bbox is None or line.accuracy is PositionAccuracy.ABSENT:
+def _line(line: BlockLine, width: float, height: float) -> dict:
+    """A line with `bboxPrecision`; a line without a box on the page declares it `absent` (docproc 1.1)."""
+    box = _bbox(line.bbox, width, height) if line.bbox is not None else None
+    if box is None or line.accuracy is PositionAccuracy.ABSENT:
         return {"text": line.text, "bboxPrecision": PositionAccuracy.ABSENT.value}
-    return {"text": line.text, "bbox": _bbox(line.bbox), "bboxPrecision": line.accuracy.value}
+    return {"text": line.text, "bbox": box, "bboxPrecision": line.accuracy.value}
 
 
 def _link_captions(blocks: list[Block], out: list[dict]) -> None:
